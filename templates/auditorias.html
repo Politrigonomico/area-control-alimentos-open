@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% block title %}Auditorías{% endblock %}
+{% block content %}
+<div x-data="auditorias()" x-init="init()">
+  <div class="flex flex-wrap items-center gap-3 mb-4">
+    <h1 class="text-xl font-bold">Auditorías</h1>
+    <input x-model="q" @input.debounce.250ms="load()" placeholder="Buscar..."
+           class="border rounded px-3 py-1.5 text-sm w-64">
+    <button @click="nueva()" class="ml-auto bg-blue-700 text-white px-3 py-1.5 rounded text-sm">＋ Nueva</button>
+  </div>
+
+  <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 text-left text-gray-600">
+        <tr><th class="px-3 py-2">Nº</th><th>Establecimiento</th><th>Fecha</th>
+            <th>Alcances</th><th>Conformidades</th><th>No Conformidades</th></tr>
+      </thead>
+      <tbody>
+        <template x-for="a in lista" :key="a.id">
+          <tr class="border-t hover:bg-blue-50 cursor-pointer" @click="verDetalleAud(a)" title="Ver detalle">
+            <td class="px-3 py-1.5 font-bold" x-text="a.numero ?? '—'"></td>
+            <td x-text="a.establecimiento"></td>
+            <td x-text="a.fecha"></td>
+            <td x-text="a.alcances.slice(0,60)"></td>
+            <td x-text="a.conformidades.slice(0,50)"></td>
+            <td x-text="a.no_conformidades.slice(0,60)"></td>
+          </tr>
+        </template>
+        <tr x-show="!lista.length"><td colspan="6" class="text-center py-6 text-gray-400">Sin resultados</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Modal -->
+  <div x-show="modal" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center overflow-y-auto py-8">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6" @click.outside="modal=false">
+      <h2 class="text-lg font-bold mb-4" x-text="form.id ? 'Editar auditoría #'+form.id : 'Nueva auditoría (Nº '+form.numero+')'"></h2>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="font-medium">Establecimiento</label>
+          <div class="relative" x-data="buscadorSelect()" @click.outside="abierto=false"
+               x-init="getOpciones=()=>estabs; getValor=()=>form.codigo_establecimiento; setValor=v=>form.codigo_establecimiento=v;
+                       clave=o=>o.codigo; etiqueta=o=>o.codigo+' — '+o.nombre;
+                       placeholder='🔍 Escribí código o nombre del establecimiento...'">
+            <input type="text" autocomplete="off"
+                   :value="abierto ? busqueda : etiquetaActual()"
+                   @focus="abrir()" @input="alTipear($event.target.value)"
+                   :placeholder="placeholder"
+                   class="w-full border rounded px-2 py-1.5">
+            <div x-show="abierto" x-cloak
+                 class="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border rounded shadow-lg text-sm">
+              <template x-for="o in filtradas()" :key="clave(o)">
+                <div @click="elegir(o)" class="px-3 py-1.5 hover:bg-blue-50 cursor-pointer" x-text="etiqueta(o)"></div>
+              </template>
+              <div x-show="!filtradas().length" class="px-3 py-2 text-gray-400">Sin coincidencias</div>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="font-medium">Nº Auditoría</label>
+            <input type="number" x-model.number="form.numero" disabled class="w-full border rounded px-2 py-1.5 bg-gray-100"></div>
+          <div><label class="font-medium">Fecha</label>
+            <input type="date" x-model="form.fecha" class="w-full border rounded px-2 py-1.5"></div>
+        </div>
+        <div><label class="font-medium">Alcances</label>
+          <input x-model="form.alcances" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="font-medium">Conformidades</label>
+          <textarea x-model="form.conformidades" rows="3" class="w-full border rounded px-2 py-1.5"></textarea></div>
+        <div><label class="font-medium">No Conformidades</label>
+          <textarea x-model="form.no_conformidades" rows="3" class="w-full border rounded px-2 py-1.5"></textarea></div>
+        <div><label class="font-medium">Conclusiones</label>
+          <textarea x-model="form.conclusiones" rows="3" class="w-full border rounded px-2 py-1.5"></textarea></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="font-medium">Acta Multifunción</label>
+            <input x-model="form.acta_multinfuncion" class="w-full border rounded px-2 py-1.5"></div>
+          <div><label class="font-medium">Material Adjunto (nota)</label>
+            <input x-model="form.material_adjunto" class="w-full border rounded px-2 py-1.5"></div>
+        </div>
+
+        <!-- Archivos adjuntos (fotos comprimidas) -->
+        <div class="border rounded p-3 bg-gray-50">
+          <label class="font-medium block mb-1">📎 Archivos adjuntos (fotos)</label>
+          <template x-if="!form.id">
+            <p class="text-gray-500 text-xs">Guardá la auditoría primero para poder adjuntar fotos.</p>
+          </template>
+          <template x-if="form.id">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap mb-2">
+                <input type="file" multiple accept="image/*" x-ref="fileInput"
+                       class="text-xs" :disabled="subiendo">
+                <button @click="subirMaterial()" :disabled="subiendo"
+                        class="bg-blue-700 text-white px-3 py-1 rounded text-xs disabled:opacity-50">
+                  <span x-show="!subiendo">⬆ Subir y comprimir</span>
+                  <span x-show="subiendo">Comprimiendo…</span>
+                </button>
+                <a x-show="materialList.length" :href="'/api/auditorias/'+form.id+'/material/zip'"
+                   target="_blank" class="text-blue-700 underline text-xs">Descargar todo (.zip)</a>
+              </div>
+              <template x-if="materialList.length">
+                <ul class="divide-y border rounded bg-white">
+                  <template x-for="m in materialList" :key="m.nombre">
+                    <li class="flex items-center justify-between px-2 py-1 text-xs">
+                      <a :href="'/api/auditorias/'+form.id+'/material/archivo?nombre='+encodeURIComponent(m.nombre)"
+                         target="_blank" class="text-blue-700 underline truncate" x-text="m.nombre"></a>
+                      <span class="flex items-center gap-2 shrink-0 ml-2">
+                        <span class="text-gray-400" x-text="m.tamano_kb + ' KB'"></span>
+                        <button @click="borrarMaterial(m.nombre)" class="text-red-600">🗑</button>
+                      </span>
+                    </li>
+                  </template>
+                </ul>
+              </template>
+              <p x-show="!materialList.length" class="text-gray-400 text-xs">Sin archivos adjuntos.</p>
+            </div>
+          </template>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="modal=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button @click="guardar()" class="px-4 py-2 rounded bg-green-600 text-white font-medium">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal DETALLE de auditoría (al hacer clic en la fila) -->
+  <div x-show="modalDet" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center overflow-y-auto py-8">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6" @click.outside="modalDet=false">
+      <div class="flex items-start justify-between mb-3">
+        <div>
+          <h2 class="text-lg font-bold" x-text="'Auditoría Nº ' + (det.numero ?? '—')"></h2>
+          <p class="text-gray-500 text-sm" x-text="(det.codigo_establecimiento || 'Sin establecimiento') + ' · ' + (det.fecha_larga || '—')"></p>
+        </div>
+        <div>
+          <button @click="modalDet=false; eliminar(det)" title="Eliminar auditoría" class="px-3 py-1.5 rounded border text-xs text-red-600 font-semibold hover:bg-red-50">🗑 Eliminar</button>
+        </div>
+      </div>
+
+      <div class="text-sm border-t border-b py-4 mb-4 space-y-2">
+        <div x-show="det.alcances"><span class="text-gray-500">Alcances:</span> <span x-text="det.alcances"></span></div>
+        <div x-show="det.conformidades"><span class="text-gray-500">Conformidades:</span> <span x-text="det.conformidades"></span></div>
+        <div x-show="det.no_conformidades"><span class="text-gray-500">No conformidades:</span> <span x-text="det.no_conformidades"></span></div>
+        <div x-show="det.conclusiones"><span class="text-gray-500">Conclusiones:</span> <span x-text="det.conclusiones"></span></div>
+        <div x-show="det.acta_multinfuncion"><span class="text-gray-500">Acta multifunción:</span> <span x-text="det.acta_multinfuncion"></span></div>
+        <div x-show="det.material_adjunto"><span class="text-gray-500">Nota de material:</span> <span x-text="det.material_adjunto"></span></div>
+      </div>
+
+      <div x-show="detMaterial.length" class="mb-4">
+        <p class="font-medium text-sm mb-2">📎 Archivos adjuntos</p>
+        <ul class="divide-y border rounded">
+          <template x-for="m in detMaterial" :key="m.nombre">
+            <li class="flex items-center justify-between px-3 py-2 text-sm">
+              <a :href="'/api/auditorias/'+det.id+'/material/archivo?nombre='+encodeURIComponent(m.nombre)" target="_blank" class="text-blue-700 underline truncate" x-text="m.nombre"></a>
+              <span class="text-gray-400 shrink-0 ml-2" x-text="m.tamano_kb + ' KB'"></span>
+            </li>
+          </template>
+        </ul>
+        <a :href="'/api/auditorias/'+det.id+'/material/zip'" target="_blank" class="text-blue-700 underline text-xs mt-1 inline-block">Descargar todo (.zip)</a>
+      </div>
+
+      <p class="font-medium text-sm mb-2">🖨 Imprimir</p>
+      <div class="mb-5">
+        <button @click="imprimirPDF('/api/auditorias/'+det.id+'/acta.pdf')" class="border rounded px-3 py-2 text-sm inline-block hover:bg-blue-50">📄 Acta de Auditoría</button>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button @click="modalDet=false" class="px-4 py-2 rounded border">Cerrar</button>
+        <button @click="modalDet=false; editar(det.id)" class="px-4 py-2 rounded bg-blue-700 text-white font-medium">✎ Editar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function auditorias() {
+  return {
+    lista: [], q: "", modal: false, estabs: [], form: {},
+    materialList: [], subiendo: false,
+    modalDet: false, det: {}, detMaterial: [],
+    async init() {
+      await this.load();
+      this.estabs = await api("/api/establecimientos");
+    },
+    async load() {
+      this.lista = await api("/api/auditorias?q=" + encodeURIComponent(this.q));
+    },
+    blank() {
+      return {id:null, codigo_establecimiento:"", numero:null, fecha:"",
+        alcances:"", conformidades:"", no_conformidades:"", conclusiones:"",
+        acta_multinfuncion:"", material_adjunto:""};
+    },
+    async nueva() {
+      this.form = this.blank();
+      this.materialList = [];
+      this.form.numero = (await api("/api/auditorias/proximo-numero")).numero;
+      this.modal = true;
+    },
+    async editar(id) {
+      this.form = await api("/api/auditorias/" + id);
+      this.modal = true;
+      await this.cargarMaterial();
+    },
+    async verDetalleAud(a) {
+      this.det = await api("/api/auditorias/" + a.id);
+      this.det.fecha_larga = a.fecha;
+      this.detMaterial = await api("/api/auditorias/" + a.id + "/material");
+      this.modalDet = true;
+    },
+    async cargarMaterial() {
+      if (!this.form.id) { this.materialList = []; return; }
+      this.materialList = await api("/api/auditorias/" + this.form.id + "/material");
+    },
+    async subirMaterial() {
+      const input = this.$refs.fileInput;
+      if (!input || !input.files.length) return alert("Elegí al menos un archivo.");
+      const fd = new FormData();
+      for (const f of input.files) fd.append("archivos", f);
+      this.subiendo = true;
+      try {
+        const res = await fetch("/api/auditorias/" + this.form.id + "/material",
+                                {method:"POST", body:fd});
+        if (res.status === 401) { window.location = "/login"; return; }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || ("Error " + res.status));
+        this.materialList = data.archivos;
+        input.value = "";
+      } catch (e) { alert(e.message); }
+      finally { this.subiendo = false; }
+    },
+    async borrarMaterial(nombre) {
+      if (!confirm("¿Eliminar el archivo '" + nombre + "'?")) return;
+      const r = await api("/api/auditorias/" + this.form.id + "/material?nombre=" +
+                          encodeURIComponent(nombre), {method:"DELETE"});
+      this.materialList = r.archivos;
+    },
+    async guardar() {
+      try {
+        if (this.form.id)
+          await api("/api/auditorias/" + this.form.id, {method:"PUT", body:this.form});
+        else
+          await api("/api/auditorias", {method:"POST", body:this.form});
+        this.modal = false;
+        await this.load();
+      } catch (e) { alert(e.message); }
+    },
+    async eliminar(a) {
+      if (!confirm("¿Eliminar esta auditoría?")) return;
+      await api("/api/auditorias/" + a.id, {method:"DELETE"});
+      await this.load();
+    },
+  };
+}
+</script>
+{% endblock %}

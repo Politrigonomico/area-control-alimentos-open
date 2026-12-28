@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Sanidad{% endblock %}
+{% block content %}
+<div x-data="sanidad()" x-init="init()">
+  <div class="flex flex-wrap items-center gap-3 mb-4">
+    <h1 class="text-xl font-bold">Sanidad / Libretas</h1>
+    <input x-model="q" @input.debounce.250ms="load()" placeholder="Buscar..."
+           class="border rounded px-3 py-1.5 text-sm w-64">
+    <button @click="nuevo()" class="ml-auto bg-blue-700 text-white px-3 py-1.5 rounded text-sm">＋ Nuevo</button>
+  </div>
+
+  <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 text-left text-gray-600">
+        <tr><th class="px-3 py-2">Cód. Estab.</th><th>Establecimiento</th><th>Titular</th>
+            <th>Venc. Libreta</th><th>Libreta</th><th>Carnet Manip.</th><th>Curso BPM</th><th></th></tr>
+      </thead>
+      <tbody>
+        <template x-for="s in lista" :key="s.id">
+          <tr class="border-t hover:bg-blue-50">
+            <td class="px-3 py-1.5 font-mono" x-text="s.codigo_establecimiento"></td>
+            <td x-text="s.establecimiento"></td>
+            <td x-text="s.titular"></td>
+            <td x-text="s.venc_titular"></td>
+            <td x-text="s.libreta ? '✓' : '✗'"></td>
+            <td x-text="s.carnet ? '✓' : '✗'"></td>
+            <td x-text="s.curso_bpm ? '✓' : '✗'"></td>
+            <td class="text-right pr-2 whitespace-nowrap">
+              <button @click="editar(s.id)" class="px-1">✎</button>
+              <button @click="eliminar(s)" class="px-1 text-red-600">🗑</button>
+            </td>
+          </tr>
+        </template>
+        <tr x-show="!lista.length"><td colspan="8" class="text-center py-6 text-gray-400">Sin resultados</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Modal -->
+  <div x-show="modal" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center overflow-y-auto py-8">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6" @click.outside="modal=false">
+      <h2 class="text-lg font-bold mb-4" x-text="form.id ? 'Editar sanidad #'+form.id : 'Nueva sanidad'"></h2>
+      <div class="space-y-4 text-sm">
+        <div>
+          <label class="font-medium">Establecimiento *</label>
+          <div class="relative" x-data="buscadorSelect()" @click.outside="abierto=false"
+               x-init="getOpciones=()=>estabs; getValor=()=>form.codigo_establecimiento; setValor=v=>form.codigo_establecimiento=v;
+                       clave=o=>o.codigo; etiqueta=o=>o.codigo+' — '+o.nombre;
+                       placeholder='🔍 Escribí código o nombre del establecimiento...'; estaDeshabilitado=()=>!!form.id">
+            <input type="text" autocomplete="off"
+                   :value="abierto ? busqueda : etiquetaActual()"
+                   @focus="abrir()" @input="alTipear($event.target.value)"
+                   :placeholder="placeholder" :disabled="estaDeshabilitado()"
+                   class="w-full border rounded px-2 py-1.5 disabled:bg-gray-100">
+            <div x-show="abierto" x-cloak
+                 class="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border rounded shadow-lg text-sm">
+              <template x-for="o in filtradas()" :key="clave(o)">
+                <div @click="elegir(o)" class="px-3 py-1.5 hover:bg-blue-50 cursor-pointer" x-text="etiqueta(o)"></div>
+              </template>
+              <div x-show="!filtradas().length" class="px-3 py-2 text-gray-400">Sin coincidencias</div>
+            </div>
+          </div>
+        </div>
+
+        <template x-for="p in personas" :key="p.titulo">
+          <fieldset class="border rounded p-3">
+            <legend class="font-bold text-xs px-1" x-text="p.titulo"></legend>
+            <div class="grid grid-cols-3 gap-3">
+              <div><label>Apellido</label>
+                <input x-model="form[p.ap]" class="w-full border rounded px-2 py-1.5"></div>
+              <div><label>Nombre</label>
+                <input x-model="form[p.nom]" class="w-full border rounded px-2 py-1.5"></div>
+              <div><label>Venc. Libreta</label>
+                <input type="date" x-model="form[p.venc]" class="w-full border rounded px-2 py-1.5"></div>
+            </div>
+          </fieldset>
+        </template>
+
+        <fieldset class="border rounded p-3">
+          <legend class="font-bold text-xs px-1">Otras Habilitaciones</legend>
+          <div class="flex flex-wrap gap-4">
+            <label class="flex gap-1 items-center"><input type="checkbox" x-model="form.libreta_sanitaria"> Libreta San.</label>
+            <label class="flex gap-1 items-center"><input type="checkbox" x-model="form.carnet_manipulador"> Carnet Manip.</label>
+            <label class="flex gap-1 items-center"><input type="checkbox" x-model="form.certificado_manipulador"> Certif. Manip.</label>
+            <label class="flex gap-1 items-center"><input type="checkbox" x-model="form.inscripto_curso_bpm"> Curso BPM</label>
+          </div>
+        </fieldset>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="modal=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button @click="guardar()" class="px-4 py-2 rounded bg-green-600 text-white font-medium">Guardar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function sanidad() {
+  return {
+    lista: [], q: "", modal: false, estabs: [], form: {},
+    personas: [
+      {titulo:"DATOS DEL TITULAR", ap:"apellido_titular", nom:"nombre_titular", venc:"venc_libreta_titular"},
+      {titulo:"EMPLEADO 1", ap:"apellido_empleado1", nom:"nombre_empleado1", venc:"venc_libreta_empleado1"},
+      {titulo:"EMPLEADO 2", ap:"apellido_empleado2", nom:"nombre_empleado2", venc:"venc_libreta_empleado2"},
+    ],
+    async init() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("estab")) this.q = params.get("estab");
+      await this.load();
+      this.estabs = await api("/api/establecimientos?incluir_bajas=true");
+    },
+    async load() {
+      this.lista = await api("/api/sanidad?q=" + encodeURIComponent(this.q));
+    },
+    blank() {
+      return {id:null, codigo_establecimiento:"",
+        apellido_titular:"", nombre_titular:"", venc_libreta_titular:"",
+        apellido_empleado1:"", nombre_empleado1:"", venc_libreta_empleado1:"",
+        apellido_empleado2:"", nombre_empleado2:"", venc_libreta_empleado2:"",
+        libreta_sanitaria:false, carnet_manipulador:false,
+        certificado_manipulador:false, inscripto_curso_bpm:false};
+    },
+    nuevo() { this.form = this.blank(); this.modal = true; },
+    async editar(id) { this.form = await api("/api/sanidad/" + id); this.modal = true; },
+    async guardar() {
+      if (!this.form.codigo_establecimiento) return alert("Seleccioná un establecimiento.");
+      try {
+        if (this.form.id)
+          await api("/api/sanidad/" + this.form.id, {method:"PUT", body:this.form});
+        else
+          await api("/api/sanidad", {method:"POST", body:this.form});
+        this.modal = false;
+        await this.load();
+      } catch (e) { alert(e.message); }
+    },
+    async eliminar(s) {
+      if (!confirm(`¿Eliminar el registro #${s.id} del sistema?\n\nEsta acción no se puede deshacer.`)) return;
+      await api("/api/sanidad/" + s.id, {method:"DELETE"});
+      await this.load();
+    },
+  };
+}
+</script>
+{% endblock %}

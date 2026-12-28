@@ -1,0 +1,492 @@
+{% extends "base.html" %}
+{% block title %}Deudas{% endblock %}
+{% block content %}
+<div x-data="deudas()" x-init="init()">
+  <!-- Barra superior -->
+  <div class="flex flex-wrap items-center gap-3 mb-4">
+    <h1 class="text-xl font-bold">Deudas y Pagos</h1>
+    <input x-model="q" @input.debounce.250ms="load()" placeholder="Buscar establecimiento..."
+           class="border rounded px-3 py-2 text-base w-72">
+    <label class="text-sm flex items-center gap-1">
+      <input type="checkbox" x-model="soloConDeuda" @change="load()"> Solo con deuda
+    </label>
+    <button @click="abrirNueva()" class="bg-blue-700 text-white px-4 py-2 rounded text-sm">＋ Nueva deuda</button>
+    <div class="ml-auto bg-red-50 border border-red-200 rounded-lg px-5 py-2 text-right">
+      <p class="text-xs text-gray-500">Deuda total (<span x-text="resumen.registros"></span> establecimientos)</p>
+      <p class="text-2xl font-bold text-red-700" x-text="money(resumen.total_general)"></p>
+    </div>
+  </div>
+
+  <!-- Tabla de establecimientos (agrupado) -->
+  <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+    <table class="w-full text-base">
+      <thead class="bg-gray-50 text-left text-gray-600">
+        <tr>
+          <th class="px-4 py-3 w-28">Código</th>
+          <th>Establecimiento</th>
+          <th class="text-center w-40">Deudas impagas</th>
+          <th class="text-right pr-6 w-44">Deuda total</th>
+        </tr>
+      </thead>
+      <tbody>
+        <template x-for="e in lista" :key="e.codigo">
+          <tr class="border-t hover:bg-blue-50 cursor-pointer" @click="abrirCuenta(e.codigo)" title="Ver cuenta corriente">
+            <td class="px-4 py-3 font-mono" x-text="e.codigo"></td>
+            <td class="font-medium" x-text="e.nombre"></td>
+            <td class="text-center">
+              <span class="text-sm font-bold px-2 py-0.5 rounded"
+                    :class="e.cant_impagas ? 'bg-red-200 text-red-800' : 'bg-green-200 text-green-800'"
+                    x-text="e.cant_impagas ? e.cant_impagas + ' impaga(s)' : 'Al día'"></span>
+            </td>
+            <td class="text-right pr-6 font-bold" :class="e.saldo > 0 ? 'text-red-700' : 'text-green-700'"
+                x-text="money(e.saldo)"></td>
+          </tr>
+        </template>
+        <tr x-show="!lista.length"><td colspan="4" class="text-center py-8 text-gray-400">Sin resultados</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ════════ Modal CUENTA CORRIENTE del establecimiento ════════ -->
+  <div x-show="modalCuenta" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center overflow-y-auto py-6">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl p-6" @click.outside="cerrarCuenta()">
+      <!-- Encabezado -->
+      <div class="flex items-start justify-between mb-3">
+        <div>
+          <h2 class="text-xl font-bold" x-text="cuenta.nombre"></h2>
+          <p class="text-gray-500 font-mono text-sm" x-text="cuenta.codigo"></p>
+        </div>
+        <div class="text-right">
+          <p class="text-xs text-gray-500">Saldo deudor</p>
+          <p class="text-2xl font-bold" :class="cuenta.saldo > 0 ? 'text-red-700' : 'text-green-700'"
+             x-text="money(cuenta.saldo)"></p>
+        </div>
+      </div>
+
+      <!-- Panel flotante de cobro (aparece al seleccionar) -->
+      <div x-show="sel.length" x-cloak class="bg-green-50 border-2 border-green-600 rounded-lg p-4 mb-4">
+        <div class="flex items-center gap-4 flex-wrap">
+          <div class="flex-1 min-w-[160px]">
+            <p class="text-xs text-gray-500">Períodos seleccionados</p>
+            <p class="text-sm font-medium" x-text="sel.length + ' deuda(s)'"></p>
+          </div>
+          <div>
+            <label class="text-xs text-gray-500 block">Descuento interés (%)</label>
+            <input type="number" min="0" max="100" x-model.number="pago.descuento"
+                   class="border rounded px-2 py-1 w-20 text-sm">
+          </div>
+          <div>
+            <label class="text-xs text-gray-500 block">Intereses</label>
+            <button @click="pago.descuento = (pago.descuento === 100 ? 0 : 100)"
+                    class="px-2 py-1 rounded text-sm border"
+                    :class="pago.descuento === 100 ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'"
+                    title="Cobrar solo el importe nominal, sin recargo por mora">
+              <span x-text="pago.descuento === 100 ? '✓ Sin intereses' : 'Sin intereses'"></span>
+            </button>
+          </div>
+          <div>
+            <label class="text-xs text-gray-500 block">Fecha de pago</label>
+            <input type="date" x-model="pago.fecha_pago" class="border rounded px-2 py-1 text-sm">
+          </div>
+          <div>
+            <label class="text-xs text-gray-500 block">Medio</label>
+            <select x-model="pago.medio_pago" class="border rounded px-2 py-1 text-sm">
+              <option>EFECTIVO</option><option>TRANSFERENCIA</option>
+            </select>
+          </div>
+          <div class="text-center">
+            <p class="text-xs text-gray-500">Total a cobrar</p>
+            <p class="text-xl font-bold text-green-700" x-text="money(totalSeleccion())"></p>
+          </div>
+          <div class="flex gap-2">
+            <button @click="confirmarPago()" class="bg-green-600 text-white px-4 py-2 rounded font-medium">✓ Confirmar pago</button>
+            <button @click="sel=[]" class="border px-3 py-2 rounded">Cancelar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex gap-2 mb-3">
+        <button @click="tab='impagas'" class="px-4 py-2 rounded text-sm"
+                :class="tab==='impagas' ? 'bg-red-700 text-white' : 'bg-gray-100'">
+          Impagas (<span x-text="cuenta.impagas.length"></span>)
+        </button>
+        <button @click="tab='pagas'; sel=[]" class="px-4 py-2 rounded text-sm"
+                :class="tab==='pagas' ? 'bg-green-700 text-white' : 'bg-gray-100'">
+          Pagas (<span x-text="cuenta.pagas.length"></span>)
+        </button>
+        <button @click="abrirGenerar()" class="px-4 py-2 rounded text-sm border border-amber-400 bg-amber-50 text-amber-800"
+                title="Emitir las boletas que le faltan a este establecimiento">
+          ⚡ Generar deuda
+          <span x-show="faltantesCant" x-cloak class="ml-1 bg-amber-600 text-white rounded-full px-1.5 text-xs"
+                x-text="faltantesCant"></span>
+        </button>
+        <div class="ml-auto relative" x-data="{open:false}">
+          <button @click="open=!open" class="border px-3 py-2 rounded text-sm bg-white">🖨 Imprimir ▾</button>
+          <div x-show="open" @click.outside="open=false" x-cloak
+               class="absolute right-0 z-20 bg-white border rounded shadow-lg w-72 text-sm">
+            <button @click="imprimir('impagas'); open=false" class="block w-full text-left px-3 py-2 hover:bg-gray-100">📋 Deuda consolidada (3% mensual)</button>
+            <button @click="imprimir('simple'); open=false" class="block w-full text-left px-3 py-2 hover:bg-gray-100">📄 Detalle con recargo único</button>
+            <button @click="imprimir('sin_interes'); open=false" class="block w-full text-left px-3 py-2 hover:bg-gray-100">📃 Detalle sin intereses</button>
+            <button @click="imprimir('completo'); open=false" class="block w-full text-left px-3 py-2 hover:bg-gray-100">📚 Historial completo</button>
+            <button @click="imprimir('seleccion'); open=false" class="block w-full text-left px-3 py-2 hover:bg-gray-100 border-t" :class="!sel.length ? 'opacity-40' : ''">📄 Comprobante de seleccionadas</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabla IMPAGAS -->
+      <div x-show="tab==='impagas'" class="border rounded-lg overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50 text-left text-gray-600">
+            <tr>
+              <th class="px-3 py-2 w-10">
+                <input type="checkbox" @change="$event.target.checked ? selTodas() : sel=[]"
+                       :checked="sel.length && sel.length===cuenta.impagas.length">
+              </th>
+              <th>Período</th><th>Vencimiento</th>
+              <th class="text-right">Importe</th><th class="text-center">Mora</th>
+              <th class="text-right">Interés</th><th class="text-right">Total a hoy</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="d in cuenta.impagas" :key="d.id">
+              <tr class="border-t hover:bg-red-50 cursor-pointer" @click="toggleSel(d.id)">
+                <td class="px-3 py-2" @click.stop>
+                  <input type="checkbox" :value="d.id" x-model.number="sel">
+                </td>
+                <td class="font-medium" x-text="d.periodo"></td>
+                <td x-text="d.vencimiento || '—'"></td>
+                <td class="text-right" x-text="money(d.nominal)"></td>
+                <td class="text-center" x-text="d.meses_mora + ' m'"></td>
+                <td class="text-right text-amber-700" x-text="money(d.interes)"></td>
+                <td class="text-right font-bold" x-text="money(d.total)"></td>
+                <td class="text-right pr-2" @click.stop>
+                  <button @click="eliminarDeuda(d.id)" class="text-red-500" title="Eliminar">🗑</button>
+                </td>
+              </tr>
+            </template>
+            <tr x-show="!cuenta.impagas.length"><td colspan="8" class="text-center py-6 text-green-600">✓ Sin deudas pendientes</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Tabla PAGAS -->
+      <div x-show="tab==='pagas'" x-cloak class="border rounded-lg overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50 text-left text-gray-600">
+            <tr><th class="px-3 py-2">Período</th><th>Fecha de pago</th><th>Medio</th>
+                <th class="text-right">Monto abonado</th><th></th></tr>
+          </thead>
+          <tbody>
+            <template x-for="d in cuenta.pagas" :key="d.id">
+              <tr class="border-t hover:bg-green-50">
+                <td class="px-3 py-2 font-medium" x-text="d.periodo"></td>
+                <td x-text="d.fecha_pago || '—'"></td>
+                <td x-text="d.medio_pago || '—'"></td>
+                <td class="text-right" x-text="money(d.monto_abonado)"></td>
+                <td class="text-right pr-2">
+                  <button @click="revertirPago(d.id)" class="text-amber-600 text-xs" title="Revertir a impago">↩ revertir</button>
+                </td>
+              </tr>
+            </template>
+            <tr x-show="!cuenta.pagas.length"><td colspan="5" class="text-center py-6 text-gray-400">Sin pagos registrados</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flex justify-end mt-5">
+        <button @click="cerrarCuenta()" class="px-4 py-2 rounded border">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════ Modal GENERAR DEUDAS FALTANTES del establecimiento ════════ -->
+  <div x-show="modalGenerar" x-cloak class="fixed inset-0 bg-black/50 z-40 flex items-start justify-center overflow-y-auto py-10">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6" @click.outside="modalGenerar=false">
+      <h2 class="text-lg font-bold">Generar deudas faltantes</h2>
+      <p class="text-sm text-gray-500 mb-4">
+        <span class="font-medium" x-text="cuenta.nombre"></span>
+        <span class="font-mono" x-text="'(' + cuenta.codigo + ')'"></span>
+      </p>
+
+      <div x-show="genBaja" x-cloak class="bg-red-50 border border-red-300 text-red-800 rounded p-3 mb-3 text-sm">
+        ⚠ Este establecimiento está dado de BAJA. La emisión masiva lo ignora; si generás acá, la boleta se crea igual.
+      </div>
+
+      <div class="bg-blue-50 border border-blue-200 rounded p-3 mb-3 text-sm">
+        📅 Se factura desde el período <span class="font-bold" x-text="genAlta"></span>
+        <span class="text-gray-600" x-text="'(' + genAltaMotivo + ')'"></span>.
+        <span x-show="genAnteriores.length" x-cloak>
+          Los <span x-text="genAnteriores.length"></span> período(s) anteriores no se ofrecen porque el comercio
+          todavía no estaba en actividad.
+          <button @click="verAnteriores = !verAnteriores" class="underline text-blue-700"
+                  x-text="verAnteriores ? 'ocultar' : 'mostrar igual'"></button>
+        </span>
+      </div>
+
+      <div x-show="!faltantes.length && !(verAnteriores && genAnteriores.length)" x-cloak
+           class="text-center py-8 text-green-700">
+        ✓ No falta ninguna boleta desde el alta del establecimiento.
+      </div>
+
+      <div x-show="listaGen().length" x-cloak>
+        <div class="flex items-end gap-4 mb-3 flex-wrap">
+          <div>
+            <label class="text-xs text-gray-500 block">Importe por boleta</label>
+            <select x-model="genModo" class="border rounded px-2 py-1.5 text-sm">
+              <option value="tasa">Tasa actual del local</option>
+              <option value="manual">Importe manual</option>
+            </select>
+          </div>
+          <div x-show="genModo==='manual'" x-cloak>
+            <label class="text-xs text-gray-500 block">Importe $</label>
+            <input type="number" step="0.01" x-model.number="genImporte" class="border rounded px-2 py-1.5 text-sm w-32">
+          </div>
+          <div class="text-sm text-gray-600" x-show="genModo==='tasa'" x-cloak>
+            Tasa guardada: <span class="font-bold" x-text="money(genTasa)"></span>
+          </div>
+          <button @click="genSel = faltantes.map(f => f.id)" class="ml-auto text-sm text-blue-700 underline">Tildar todos</button>
+          <button @click="genSel = []" class="text-sm text-blue-700 underline">Destildar</button>
+        </div>
+
+        <div x-show="genSel.some(id => genAnteriores.find(a => a.id === id))" x-cloak
+             class="bg-red-50 border border-red-300 text-red-800 rounded p-2 mb-2 text-sm">
+          ⚠ Seleccionaste períodos anteriores al alta del establecimiento. Se van a emitir igual, ya vencidos y con interés por mora.
+        </div>
+
+        <div class="border rounded-lg overflow-hidden max-h-80 overflow-y-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-gray-50 text-left text-gray-600 sticky top-0">
+              <tr><th class="px-3 py-2 w-10"></th><th>Período</th><th>Vencimiento</th><th class="text-right pr-4">Importe</th></tr>
+            </thead>
+            <tbody>
+              <template x-for="f in listaGen()" :key="f.id">
+                <tr class="border-t cursor-pointer" @click="toggleGen(f.id)"
+                    :class="f.previo ? 'bg-red-50/60 hover:bg-red-100' : 'hover:bg-amber-50'">
+                  <td class="px-3 py-2" @click.stop>
+                    <input type="checkbox" :value="f.id" x-model="genSel">
+                  </td>
+                  <td class="font-medium">
+                    <span x-text="f.etiqueta"></span>
+                    <span x-show="f.previo" x-cloak class="ml-1 text-xs text-red-700">previo al alta</span>
+                  </td>
+                  <td x-text="f.vencimiento || '—'"></td>
+                  <td class="text-right pr-4" x-text="money(genModo==='manual' ? (genImporte||0) : genTasa)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <p class="text-xs text-gray-500 mt-2">
+          Los períodos del año en curso vienen tildados. Los años anteriores quedan destildados a propósito:
+          tildalos solo si realmente corresponde facturar retroactivo — esas boletas ya nacen vencidas y generan interés por mora.
+        </p>
+      </div>
+
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="modalGenerar=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button x-show="faltantes.length" @click="confirmarGenerar()"
+                class="px-4 py-2 rounded bg-amber-600 text-white font-medium"
+                :class="!genSel.length ? 'opacity-40' : ''">
+          Generar <span x-text="genSel.length"></span> boleta(s)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal nueva deuda -->
+  <div x-show="modalNueva" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center py-16">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6" @click.outside="modalNueva=false">
+      <h2 class="text-lg font-bold mb-4">Nueva deuda</h2>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="font-medium">Establecimiento *</label>
+          <input list="estabs-list" x-model="nueva.codigo_establecimiento" placeholder="Código (EST001) o nombre"
+                 class="w-full border rounded px-2 py-1.5">
+          <datalist id="estabs-list">
+            <template x-for="e in estabs" :key="e.codigo">
+              <option :value="e.codigo" x-text="e.codigo + ' — ' + e.nombre"></option>
+            </template>
+          </datalist>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="font-medium">Año *</label>
+            <input type="number" x-model.number="nueva.anio" class="w-full border rounded px-2 py-1.5"></div>
+          <div><label class="font-medium">Período (1 ó 2) *</label>
+            <select x-model.number="nueva.periodo" class="w-full border rounded px-2 py-1.5">
+              <option :value="1">1</option><option :value="2">2</option>
+            </select></div>
+          <div><label class="font-medium">Vencimiento</label>
+            <input type="date" x-model="nueva.vencimiento" class="w-full border rounded px-2 py-1.5"></div>
+          <div><label class="font-medium">Importe $</label>
+            <input type="number" step="0.01" x-model.number="nueva.importe" class="w-full border rounded px-2 py-1.5"></div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="modalNueva=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button @click="guardarNueva()" class="px-4 py-2 rounded bg-green-600 text-white font-medium">Guardar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function deudas() {
+  const anioActual = new Date().getFullYear();
+  return {
+    lista: [], q: "", soloConDeuda: true,
+    resumen: {total_general: 0, registros: 0},
+    estabs: [],
+    modalCuenta: false, cuenta: {impagas: [], pagas: [], saldo: 0, nombre: "", codigo: ""},
+    tab: "impagas", sel: [],
+    pago: {descuento: 0, fecha_pago: hoyISO(), medio_pago: "EFECTIVO"},
+    modalGenerar: false, faltantes: [], faltantesCant: 0, genSel: [],
+    genModo: "tasa", genImporte: 0, genTasa: 0, genBaja: false,
+    genAnteriores: [], genAlta: "", genAltaMotivo: "", verAnteriores: false,
+    modalNueva: false,
+    nueva: {codigo_establecimiento: "", anio: anioActual, periodo: 1, vencimiento: "", importe: 0},
+
+    async init() {
+      await this.load();
+      this.estabs = await api("/api/establecimientos");
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("estab")) this.abrirCuenta(params.get("estab"));
+    },
+    async load() {
+      const r = await api(`/api/deudas/resumen?q=${encodeURIComponent(this.q)}&solo_con_deuda=${this.soloConDeuda}`);
+      this.lista = r.establecimientos;
+      this.resumen = r;
+    },
+
+    // ── Cuenta corriente ──────────────────────────────────────────────
+    async abrirCuenta(codigo) {
+      this.cuenta = await api("/api/deudas/establecimiento/" + encodeURIComponent(codigo));
+      this.sel = [];
+      this.tab = "impagas";
+      this.pago = {descuento: 0, fecha_pago: hoyISO(), medio_pago: "EFECTIVO"};
+      this.modalCuenta = true;
+      this.cargarFaltantes();
+    },
+    cerrarCuenta() { this.modalCuenta = false; this.sel = []; this.faltantesCant = 0; },
+    async recargarCuenta() {
+      const cod = this.cuenta.codigo;
+      this.cuenta = await api("/api/deudas/establecimiento/" + encodeURIComponent(cod));
+      await this.load();
+      await this.cargarFaltantes();
+    },
+    toggleSel(id) {
+      const i = this.sel.indexOf(id);
+      if (i === -1) this.sel.push(id); else this.sel.splice(i, 1);
+    },
+    selTodas() { this.sel = this.cuenta.impagas.map(d => d.id); },
+    totalSeleccion() {
+      const desc = Math.min(Math.max(this.pago.descuento || 0, 0), 100);
+      return this.cuenta.impagas
+        .filter(d => this.sel.includes(d.id))
+        .reduce((t, d) => t + d.nominal + d.interes * (1 - desc / 100), 0);
+    },
+    async confirmarPago() {
+      if (!this.sel.length) return;
+      await api("/api/deudas/pagar", {method: "POST", body: {
+        ids: this.sel, descuento: this.pago.descuento,
+        sin_interes: this.pago.descuento === 100,
+        fecha_pago: this.pago.fecha_pago, medio_pago: this.pago.medio_pago,
+      }});
+      const ids = [...this.sel];
+      this.sel = [];
+      await this.recargarCuenta();
+      if (confirm(`Pago registrado (${ids.length} deuda/s).\n¿Imprimir el recibo?`))
+        abrirPDF("/api/deudas/pdf/recibo?ids=" + ids.join(","));
+    },
+    async revertirPago(id) {
+      if (!confirm("¿Revertir este pago a IMPAGO?")) return;
+      await api("/api/deudas/cancelar-pago", {method: "POST", body: {ids: [id]}});
+      await this.recargarCuenta();
+    },
+    async eliminarDeuda(id) {
+      if (!confirm("¿Eliminar esta deuda del sistema?\nEsta acción no se puede deshacer.")) return;
+      await api("/api/deudas/" + id, {method: "DELETE"});
+      await this.recargarCuenta();
+    },
+    imprimir(tipo) {
+      const cod = this.cuenta.codigo;
+      if (tipo === "seleccion") {
+        if (!this.sel.length) return alert("Seleccioná al menos una deuda.");
+        abrirPDF("/api/deudas/pdf/recibo?ids=" + this.sel.join(","));
+      } else {
+        const modo = tipo === "simple" ? "simple" : (tipo === "sin_interes" ? "sin_interes" : "consolidada");
+        abrirPDF(`/api/deudas/pdf/detalle/${cod}?completo=${tipo === 'completo'}&modo=${modo}`);
+      }
+    },
+
+    // ── Generar deudas faltantes del establecimiento ───────────────────
+    async cargarFaltantes() {
+      if (!this.cuenta.codigo) return;
+      const r = await api(`/api/deudas/establecimiento/${encodeURIComponent(this.cuenta.codigo)}/periodos-faltantes`);
+      this.faltantes = r.faltantes;
+      // El contador del botón solo cuenta lo facturable, no lo previo al alta.
+      this.faltantesCant = r.faltantes.length;
+      this.genAnteriores = (r.anteriores_al_alta || []).map(a => ({...a, previo: true}));
+      this.genAlta = r.alta;
+      this.genAltaMotivo = r.alta_motivo;
+      this.genTasa = r.importe_actual;
+      this.genBaja = r.baja;
+    },
+    listaGen() {
+      return this.verAnteriores ? [...this.faltantes, ...this.genAnteriores] : this.faltantes;
+    },
+    async abrirGenerar() {
+      await this.cargarFaltantes();
+      this.genModo = "tasa";
+      this.genImporte = this.genTasa;
+      this.verAnteriores = false;
+      this.genSel = this.faltantes.filter(f => f.sugerido).map(f => f.id);
+      this.modalGenerar = true;
+    },
+    toggleGen(id) {
+      const i = this.genSel.indexOf(id);
+      if (i === -1) this.genSel.push(id); else this.genSel.splice(i, 1);
+    },
+    async confirmarGenerar() {
+      if (!this.genSel.length) return alert("Seleccioná al menos un período.");
+      const manual = this.genModo === "manual";
+      if (manual && !(this.genImporte > 0)) return alert("Indicá un importe mayor a cero.");
+      const todos = this.listaGen();
+      const etiquetas = todos.filter(f => this.genSel.includes(f.id))
+                             .map(f => f.etiqueta).join(", ");
+      const previos = this.genSel.filter(id => this.genAnteriores.find(a => a.id === id)).length;
+      const unitario = manual ? this.genImporte : this.genTasa;
+      const aviso = previos
+        ? `\n\n⚠ ${previos} de ellas son ANTERIORES al alta del comercio (${this.genAlta}).`
+        : "";
+      if (!confirm(`¿Generar ${this.genSel.length} boleta(s) para ${this.cuenta.codigo}?\n\nPeríodos: ${etiquetas}\nImporte c/u: ${money(unitario)}\nTotal: ${money(unitario * this.genSel.length)}${aviso}\n\nSi el vencimiento ya pasó, la boleta nace con interés por mora.`)) return;
+      try {
+        const r = await api(`/api/deudas/establecimiento/${encodeURIComponent(this.cuenta.codigo)}/generar`,
+          {method: "POST", body: {periodos: this.genSel, importe: manual ? this.genImporte : null,
+                                  forzar: previos > 0}});
+        this.modalGenerar = false;
+        await this.recargarCuenta();
+        alert(`✅ Boletas generadas: ${r.creadas}`
+          + (r.omitidas ? `\n⏭ Omitidas (ya existían): ${r.omitidas}` : "")
+          + (r.previos_al_alta ? `\n🚫 Salteadas por ser anteriores al alta: ${r.previos_al_alta}` : ""));
+      } catch (e) { alert(e.message); }
+    },
+
+    // ── Nueva deuda ───────────────────────────────────────────────────
+    abrirNueva() {
+      this.nueva = {codigo_establecimiento: "", anio: anioActual, periodo: 1, vencimiento: "", importe: 0};
+      this.modalNueva = true;
+    },
+    async guardarNueva() {
+      if (!this.nueva.codigo_establecimiento || !this.nueva.anio || !this.nueva.periodo)
+        return alert("Establecimiento, año y período son obligatorios.");
+      try {
+        await api("/api/deudas", {method: "POST", body: this.nueva});
+        this.modalNueva = false;
+        await this.load();
+      } catch (e) { alert(e.message); }
+    },
+  };
+}
+</script>
+{% endblock %}

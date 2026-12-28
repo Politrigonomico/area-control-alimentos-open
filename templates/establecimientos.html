@@ -1,0 +1,569 @@
+{% extends "base.html" %}
+{% block title %}Establecimientos{% endblock %}
+{% block content %}
+<div x-data="estabs()" x-init="init()">
+  <!-- Barra superior -->
+  <div class="flex flex-wrap items-center gap-3 mb-4">
+    <h1 class="text-xl font-bold">Establecimientos</h1>
+    <input x-model="q" @input.debounce.250ms="load()" placeholder="Buscar..."
+           class="border rounded px-3 py-1.5 text-sm w-64">
+    <label class="text-sm flex items-center gap-1">
+      <input type="checkbox" x-model="incluirBajas" @change="load()"> Incluir bajas
+    </label>
+    <div class="ml-auto flex gap-2">
+      <button @click="nuevo()" class="bg-blue-700 text-white px-5 py-2.5 rounded text-base font-semibold hover:bg-blue-800">＋ Nuevo</button>
+    </div>
+  </div>
+
+  <!-- Tabla -->
+  <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+    <table class="w-full text-base">
+      <thead class="bg-gray-50 text-left text-gray-600">
+        <tr>
+          <th class="px-3 py-2">Código</th><th>Nombre</th><th>Titular</th>
+          <th>Domicilio</th><th>Rubro</th><th>Estado</th>
+          <th class="text-right pr-3">Monto Total</th><th>Baja</th>
+        </tr>
+      </thead>
+      <tbody>
+        <template x-for="e in lista" :key="e.codigo">
+          <tr class="border-t hover:bg-blue-50 cursor-pointer" :class="e.baja ? 'opacity-50' : ''"
+              @click="verDetalle(e.codigo)" title="Ver ficha completa">
+            <td class="px-3 py-1.5 font-mono" x-text="e.codigo"></td>
+            <td class="font-medium" x-text="e.nombre"></td>
+            <td x-text="e.titular"></td>
+            <td x-text="e.domicilio"></td>
+            <td x-text="e.rubro"></td>
+            <td><span class="text-xs px-2 py-0.5 rounded"
+                  :class="e.estado==='FINALIZADO' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'"
+                  x-text="e.estado"></span></td>
+            <td class="text-right pr-3" x-text="money(e.monto_total)"></td>
+            <td x-text="e.baja ? 'Sí' : 'No'"></td>
+          </tr>
+        </template>
+        <tr x-show="!lista.length"><td colspan="8" class="text-center py-6 text-gray-400">Sin resultados</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Modal alta/edición -->
+  <div x-show="modal" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center overflow-y-auto py-8">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl p-6" @click.outside="modal=false">
+      <h2 class="text-lg font-bold mb-4" x-text="form.codigo ? 'Editar — '+form.codigo : 'Nuevo establecimiento ('+proxCodigo+')'"></h2>
+
+      <!-- Pestañas (espejo del Notebook de Tkinter) -->
+      <div class="flex gap-1 border-b mb-4">
+        <template x-for="t in ['Datos generales','Rubros y montos','Observaciones']">
+          <button @click="tab=t" class="px-4 py-2 text-sm rounded-t"
+                  :class="tab===t ? 'bg-blue-700 text-white' : 'bg-gray-100'" x-text="t"></button>
+        </template>
+      </div>
+
+      <!-- Tab 1: Datos generales -->
+      <div x-show="tab==='Datos generales'" class="grid grid-cols-2 gap-3 text-sm">
+        <div>
+          <label class="font-medium">Nombre *</label>
+          <input x-model="form.nombre_establecimiento" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Estado trámite</label>
+          <select x-model="form.estado_tramite" class="w-full border rounded px-2 py-1.5">
+            <option value="">—</option>
+            <template x-for="s in ['FINALIZADO','EN TRAMITE','PENDIENTE','BAJA','SUSPENDIDO']">
+              <option :value="s" x-text="s"></option>
+            </template>
+          </select>
+        </div>
+        <div class="col-span-2">
+          <label class="font-medium">Titular (inscripto)</label>
+          <div class="flex gap-2 items-center">
+            <div class="relative flex-1" x-data="buscadorSelect()" @click.outside="abierto=false"
+                 x-init="getOpciones=()=>inscriptos; getValor=()=>form.codigo_inscripcion; setValor=v=>form.codigo_inscripcion=v;
+                         clave=o=>o.codigo; etiqueta=o=>o.nombre_completo;
+                         placeholder='🔍 Escribí el nombre del titular...'; estaDeshabilitado=()=>nuevoTitular">
+              <input type="text" autocomplete="off"
+                     :value="abierto ? busqueda : etiquetaActual()"
+                     @focus="abrir()" @input="alTipear($event.target.value)"
+                     :placeholder="placeholder" :disabled="estaDeshabilitado()"
+                     class="w-full border rounded px-2 py-1.5 disabled:bg-gray-100">
+              <div x-show="abierto" x-cloak
+                   class="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border rounded shadow-lg text-sm">
+                <template x-for="o in filtradas()" :key="clave(o)">
+                  <div @click="elegir(o)" class="px-3 py-1.5 hover:bg-blue-50 cursor-pointer" x-text="etiqueta(o)"></div>
+                </template>
+                <div x-show="!filtradas().length" class="px-3 py-2 text-gray-400">Sin coincidencias</div>
+              </div>
+            </div>
+            <label class="flex items-center gap-1 whitespace-nowrap" x-show="!form.codigo">
+              <input type="checkbox" x-model="nuevoTitular"> Crear titular nuevo
+            </label>
+          </div>
+        </div>
+        <!-- Nuevo inscripto -->
+        <div x-show="nuevoTitular" x-cloak class="col-span-2 border rounded p-3 bg-gray-50 grid grid-cols-2 gap-2">
+          <input x-model="form.inscripto_nuevo.apellido_razonsocial" placeholder="Apellido / Razón Social *" class="border rounded px-2 py-1.5">
+          <input x-model="form.inscripto_nuevo.nombres" placeholder="Nombres" class="border rounded px-2 py-1.5">
+          <input x-model="form.inscripto_nuevo.numero_documento" placeholder="DNI" class="border rounded px-2 py-1.5">
+          <input x-model="form.inscripto_nuevo.numero_identificacion" placeholder="CUIT/CUIL" class="border rounded px-2 py-1.5">
+          <input x-model="form.inscripto_nuevo.domicilio" placeholder="Domicilio" class="border rounded px-2 py-1.5">
+          <input x-model="form.inscripto_nuevo.localidad" placeholder="Localidad" class="border rounded px-2 py-1.5">
+          <input x-model="form.inscripto_nuevo.telefono" placeholder="Teléfono" class="border rounded px-2 py-1.5">
+          <input x-model="form.inscripto_nuevo.correo" placeholder="Email" class="border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Domicilio</label>
+          <input x-model="form.domicilio_establecimiento" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Número</label>
+          <input x-model="form.numero_establecimiento" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Localidad</label>
+          <input x-model="form.localidad_establecimiento" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Cód. Postal</label>
+          <input x-model="form.codigo_postal" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Provincia</label>
+          <input x-model="form.provincia_establecimiento" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Teléfono</label>
+          <input x-model="form.telefono_establecimiento" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Fecha certificado</label>
+          <input type="date" x-model="form.fecha_certificado" class="w-full border rounded px-2 py-1.5">
+        </div>
+      </div>
+
+      <!-- Tab 2: Rubros y montos -->
+      <div x-show="tab==='Rubros y montos'" x-cloak class="space-y-3 text-sm">
+        <template x-for="(r, idx) in rubroFields" :key="r.label">
+          <div class="grid grid-cols-3 gap-3 items-center">
+            <label class="font-medium" x-text="r.label"></label>
+            <select x-model.number="form[r.id]" @change="setMonto(r)" class="border rounded px-2 py-1.5">
+              <option :value="null">—</option>
+              <template x-for="o in tablas[r.tabla]" :key="o.id">
+                <option :value="o.id" x-text="o.nombre + ' ($ ' + o.valor.toFixed(0) + ')'"></option>
+              </template>
+            </select>
+            <div class="flex items-center gap-2">
+              <span class="text-gray-500">Monto $</span>
+              <input :value="(form[r.monto]||0).toFixed(2)" disabled class="border rounded px-2 py-1.5 w-28 bg-gray-100">
+            </div>
+          </div>
+        </template>
+        <div x-show="!form.codigo" class="border-t pt-3">
+          <label class="flex items-center gap-2 font-medium text-green-700">
+            <input type="checkbox" x-model="form.pago_express">
+            💰 ¿Abonó la tasa de inscripción en ventanilla? (Pago Express)
+          </label>
+        </div>
+      </div>
+
+      <!-- Tab 3: Observaciones -->
+      <div x-show="tab==='Observaciones'" x-cloak class="space-y-3 text-sm">
+        <div>
+          <label class="font-medium">Solicitudes</label>
+          <input x-model="form.solicitudes" class="w-full border rounded px-2 py-1.5">
+        </div>
+        <div>
+          <label class="font-medium">Observaciones</label>
+          <textarea x-model="form.observaciones" rows="6" class="w-full border rounded px-2 py-1.5"></textarea>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="modal=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button @click="guardar()" class="px-4 py-2 rounded bg-green-600 text-white font-medium">Guardar</button>
+      </div>
+      <p x-show="error" x-text="error" class="text-red-600 text-sm mt-2"></p>
+    </div>
+  </div>
+
+  <!-- Modal DETALLE (ficha completa al hacer clic en la fila) -->
+  <div x-show="modalDetalle" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center overflow-y-auto py-8">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl p-6" @click.outside="modalDetalle=false">
+      <div class="flex items-start justify-between mb-4">
+        <div>
+          <h2 class="text-xl font-bold" x-text="d.nombre_establecimiento || d.nombre"></h2>
+          <p class="text-gray-500 font-mono" x-text="d.codigo"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button @click="modalDetalle=false; eliminar(d)" title="Eliminar del sistema" class="px-3 py-1.5 rounded border text-xs text-red-600 font-semibold hover:bg-red-50">🗑 Eliminar</button>
+          <span class="text-sm px-3 py-1 rounded"
+                :class="d.estado_tramite==='FINALIZADO' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'"
+                x-text="d.estado_tramite || '—'"></span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm border-t border-b py-4 mb-4">
+        <div><span class="text-gray-500">Titular:</span> <b x-text="d.titular || '—'"></b></div>
+        <div><span class="text-gray-500">Teléfono:</span> <span x-text="d.telefono_establecimiento || '—'"></span></div>
+        <div><span class="text-gray-500">Domicilio:</span> <span x-text="(d.domicilio_establecimiento || '') + ' ' + (d.numero_establecimiento || '') || '—'"></span></div>
+        <div><span class="text-gray-500">Localidad:</span> <span x-text="(d.localidad_establecimiento || '—') + ' (CP ' + (d.codigo_postal || '—') + ')'"></span></div>
+        <div><span class="text-gray-500">Provincia:</span> <span x-text="d.provincia_establecimiento || '—'"></span></div>
+        <div><span class="text-gray-500">Fecha certificado:</span> <span x-text="fechaLinda(d.fecha_certificado)"></span></div>
+        <div class="col-span-2 border-t pt-2 mt-1"></div>
+        <!-- Cada rubro vigente, con su estado si tiene una baja en trámite -->
+        <template x-for="r in ranurasVigentes(d)" :key="r.ranura">
+          <div class="col-span-2 flex justify-between items-center py-0.5">
+            <div>
+              <span class="text-gray-500" x-text="r.etiqueta + ':'"></span>
+              <span x-text="r.nombre"></span>
+              <b x-text="r.monto ? '('+money(r.monto)+')' : ''"></b>
+              <span x-show="enEspera(d, r.ranura)" class="ml-1 text-xs bg-yellow-200 text-yellow-900 rounded px-1.5 py-0.5 font-semibold">⏳ EN ESPERA DE BAJA</span>
+            </div>
+            <button x-show="!enEspera(d, r.ranura)" @click="solicitarBaja(d, r.ranura, r.etiqueta + ': ' + r.nombre)"
+                    class="text-xs text-amber-700 hover:text-amber-900 border rounded px-1.5 py-0.5 bg-amber-50 font-semibold">📝 Solicitar baja</button>
+            <button x-show="enEspera(d, r.ranura)" @click="cargarActa(d, enEspera(d, r.ranura))"
+                    class="text-xs text-white bg-amber-600 hover:bg-amber-700 border rounded px-1.5 py-0.5 font-semibold">📎 Cargar acta</button>
+          </div>
+        </template>
+
+        <div class="col-span-2 flex justify-between items-center">
+          <div><span class="text-gray-500">Monto total:</span> <b class="text-blue-800" x-text="money(d.monto_total)"></b></div>
+          <div class="flex items-center gap-1">
+            <span x-show="enEspera(d, 'negocio')" class="text-xs bg-yellow-200 text-yellow-900 rounded px-1.5 py-0.5 font-semibold">⏳ NEGOCIO EN ESPERA DE BAJA</span>
+            <button x-show="!enEspera(d, 'negocio') && !d.baja" @click="solicitarBaja(d, 'negocio', 'Negocio completo: ' + d.nombre)"
+                    class="text-xs text-red-700 hover:text-red-900 border rounded px-1.5 py-0.5 bg-red-50 font-semibold">📝 Solicitar baja del negocio</button>
+            <button x-show="enEspera(d, 'negocio')" @click="cargarActa(d, enEspera(d, 'negocio'))"
+                    class="text-xs text-white bg-amber-600 hover:bg-amber-700 border rounded px-1.5 py-0.5 font-semibold">📎 Cargar acta</button>
+          </div>
+        </div>
+
+        <!-- Solicitudes en espera: hay que ir al negocio con el acta -->
+        <template x-if="solicitudesEnEspera(d).length">
+          <div class="col-span-2 mt-2 border border-yellow-300 rounded bg-yellow-50 p-2">
+            <p class="text-xs font-semibold text-yellow-900 mb-1">⏳ Bajas en trámite — falta la visita y el acta multifunción</p>
+            <template x-for="sb in solicitudesEnEspera(d)" :key="sb.id">
+              <div class="flex justify-between items-center text-xs py-0.5">
+                <div>
+                  <span class="font-semibold" x-text="sb.etiqueta + ' · ' + sb.nombre"></span>
+                  <span class="text-gray-600" x-text="' · solicitada el ' + sb.fecha_solicitud"></span>
+                  <span class="text-gray-500" x-show="sb.motivo" x-text="' · ' + sb.motivo"></span>
+                </div>
+                <div class="flex gap-1 shrink-0">
+                  <button @click="imprimirSolicitudBaja(d, sb)" class="border rounded px-1.5 py-0.5 bg-white hover:bg-yellow-100">📄 Solicitud</button>
+                  <button @click="cargarActa(d, sb)" class="border rounded px-1.5 py-0.5 bg-white hover:bg-yellow-100 font-semibold">📎 Cargar acta</button>
+                  <button @click="anularSolicitud(d, sb)" class="border rounded px-1.5 py-0.5 bg-white hover:bg-yellow-100" title="Anular la solicitud">✕</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <!-- Bajas ya resueltas -->
+        <template x-if="solicitudesResueltas(d).length">
+          <div class="col-span-2 mt-2 border rounded bg-amber-50 p-2">
+            <p class="text-xs font-semibold text-amber-900 mb-1">Historial de bajas</p>
+            <template x-for="sb in solicitudesResueltas(d)" :key="sb.id">
+              <div class="flex justify-between items-center text-xs py-0.5">
+                <div>
+                  <span class="rounded px-1 font-semibold" :class="sb.estado==='BAJA' ? 'bg-red-200 text-red-900' : 'bg-gray-200 text-gray-700'" x-text="sb.estado"></span>
+                  <span class="font-semibold ml-1" x-text="sb.etiqueta + ' · ' + sb.nombre"></span>
+                  <span class="text-gray-600" x-text="(sb.acta_fecha ? ' · ' + sb.acta_fecha : '') + (sb.acta_numero ? ' · acta ' + sb.acta_numero : '') + (sb.monto ? ' · ' + money(sb.monto) : '')"></span>
+                </div>
+                <div class="flex gap-1 shrink-0">
+                  <button x-show="sb.tiene_acta" @click="verActa(d, sb)" class="border rounded px-1.5 py-0.5 bg-white hover:bg-amber-100" title="Ver el acta escaneada">🔍 Acta</button>
+                  <button x-show="sb.estado==='BAJA'" @click="imprimirBajaRubro(d, sb)" class="border rounded px-1.5 py-0.5 bg-white hover:bg-amber-100">📄 Certificado</button>
+                  <button @click="anularSolicitud(d, sb)" class="border rounded px-1.5 py-0.5 bg-white hover:bg-amber-100" title="Revertir">↩</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+        <div class="col-span-2" x-show="d.solicitudes"><span class="text-gray-500">Solicitudes:</span> <span x-text="d.solicitudes"></span></div>
+        <div class="col-span-2" x-show="d.observaciones"><span class="text-gray-500">Observaciones:</span> <span x-text="d.observaciones"></span></div>
+      </div>
+
+      <p class="font-medium text-sm mb-2">🖨 Imprimir documentos</p>
+      <div class="grid grid-cols-2 gap-2 mb-5">
+        <button @click="imprimirPDF('/api/establecimientos/'+d.codigo+'/pdf/solicitud')" class="col-span-2 border rounded px-3 py-2 text-sm text-center hover:bg-blue-50 font-semibold text-blue-800">📄 Solicitud de Inscripción</button>
+        <button @click="imprimirPDF('/api/establecimientos/'+d.codigo+'/pdf/certificado')" class="border rounded px-3 py-2 text-sm text-center hover:bg-blue-50">📄 Certificado de Inscripción</button>
+        <button @click="imprimirPDF('/api/establecimientos/'+d.codigo+'/pdf/inicio')" class="border rounded px-3 py-2 text-sm text-center hover:bg-blue-50">📄 Recibo Inicio de Trámite</button>
+        <button @click="imprimirPDF('/api/establecimientos/'+d.codigo+'/pdf/tasa')" class="border rounded px-3 py-2 text-sm text-center hover:bg-blue-50">📄 Recibo Tasa de Inscripción</button>
+        <button @click="imprimirPDF('/api/establecimientos/'+d.codigo+'/pdf/deuda')" class="border rounded px-3 py-2 text-sm text-center hover:bg-blue-50">📄 Detalle de Deuda c/ Intereses</button>
+        <button @click="imprimirPDF('/api/establecimientos/'+d.codigo+'/pdf/solicitud_baja')" class="border rounded px-3 py-2 text-sm text-center hover:bg-amber-50 font-semibold text-amber-800">📄 Solicitud de Baja</button>
+        <button @click="imprimirPDF('/api/establecimientos/'+d.codigo+'/pdf/certificado_baja')" class="border rounded px-3 py-2 text-sm text-center hover:bg-amber-50 font-semibold text-amber-800">📄 Certificado de Baja</button>
+      </div>
+
+      <div class="flex justify-between items-center">
+        <a :href="'/deudas?estab='+d.codigo" class="px-4 py-2 rounded border text-sm font-semibold text-gray-700 bg-gray-50 hover:bg-gray-100">💰 Ver deudas</a>
+        <div class="flex gap-2">
+          <button x-show="!d.baja" @click="modalDetalle=false; darBaja(d)" title="Dar de baja" class="px-4 py-2 rounded border text-sm text-amber-700 font-semibold hover:bg-amber-50">⛔ Dar de baja</button>
+          <button x-show="d.baja" @click="modalDetalle=false; darAlta(d)" title="Dar de alta" class="px-4 py-2 rounded border text-sm text-green-700 font-semibold hover:bg-green-50">✅ Dar de alta / Re-activar</button>
+          <button @click="modalDetalle=false; editar(d.codigo)" class="px-4 py-2 rounded bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800">✎ Editar</button>
+          <button @click="modalDetalle=false" class="px-4 py-2 rounded border text-sm font-semibold hover:bg-gray-50">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Carga del acta multifunción: el paso que resuelve la baja -->
+  <div x-show="acta" x-cloak class="fixed inset-0 bg-black/50 z-40 flex items-start justify-center overflow-y-auto py-10">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-lg p-6" @click.outside="acta=null">
+      <template x-if="acta">
+        <div>
+          <p class="text-lg font-bold mb-1">📎 Cargar acta multifunción</p>
+          <p class="text-sm text-gray-600 mb-4">
+            <span x-text="acta.solicitud.etiqueta"></span>:
+            <b x-text="acta.solicitud.nombre"></b>
+            <span class="text-gray-500" x-text="' · solicitada el ' + acta.solicitud.fecha_solicitud"></span>
+          </p>
+
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-gray-600 mb-1">Acta multifunción Nº</label>
+              <input x-model="acta.numero" class="w-full border rounded px-2 py-1.5" placeholder="ej. 1234">
+            </div>
+            <div>
+              <label class="block text-gray-600 mb-1">Fecha del acta *</label>
+              <input type="date" x-model="acta.fecha" class="w-full border rounded px-2 py-1.5">
+              <p class="text-xs text-gray-500 mt-0.5">Es la fecha que sale en el certificado.</p>
+            </div>
+            <div class="col-span-2">
+              <label class="block text-gray-600 mb-1">Acta escaneada (PDF o foto)</label>
+              <input type="file" accept="application/pdf,image/*"
+                     @change="acta.archivo = $event.target.files[0]"
+                     class="w-full border rounded px-2 py-1.5 bg-gray-50">
+            </div>
+            <div class="col-span-2 border rounded p-2 bg-gray-50">
+              <label class="block text-gray-700 font-semibold mb-1">¿Se da de baja?</label>
+              <label class="mr-4"><input type="radio" value="si" x-model="acta.da_de_baja"> Sí, dar de baja</label>
+              <label><input type="radio" value="no" x-model="acta.da_de_baja"> No, sigue activo</label>
+            </div>
+            <div class="col-span-2">
+              <label class="block text-gray-600 mb-1">Observaciones</label>
+              <textarea x-model="acta.observaciones" rows="2" class="w-full border rounded px-2 py-1.5"></textarea>
+            </div>
+          </div>
+
+          <p x-show="acta.error" x-text="acta.error" class="text-sm text-red-600 mt-3"></p>
+
+          <div class="flex justify-end gap-2 mt-5">
+            <button @click="acta=null" class="px-4 py-2 rounded border text-sm font-semibold hover:bg-gray-50">Cancelar</button>
+            <button @click="guardarActa()"
+                    class="px-4 py-2 rounded text-white text-sm font-semibold"
+                    :class="acta.da_de_baja==='si' ? 'bg-red-700 hover:bg-red-800' : 'bg-blue-700 hover:bg-blue-800'"
+                    x-text="acta.da_de_baja==='si' ? 'Confirmar la baja' : 'Registrar que no procede'"></button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>
+
+<script>
+function estabs() {
+  return {
+    lista: [], q: "", incluirBajas: false, modal: false, tab: "Datos generales",
+    inscriptos: [], tablas: {rubros:[], anexo1:[], anexo2:[], anexo3:[]},
+    proxCodigo: "", error: "", form: {},
+    modalDetalle: false, d: {},
+    acta: null,   // formulario de carga del acta multifunción
+    rubroFields: [
+      {label:"Rubro principal", id:"rubro_id",  monto:"monto",  tabla:"rubros"},
+      {label:"Anexo 1",         id:"anexo1_id", monto:"monto1", tabla:"anexo1"},
+      {label:"Anexo 2",         id:"anexo2_id", monto:"monto2", tabla:"anexo2"},
+      {label:"Anexo 3",         id:"anexo3_id", monto:"monto3", tabla:"anexo3"},
+    ],
+    nuevoTitular: false,
+    async init() {
+      await this.load();
+      this.inscriptos = await api("/api/inscriptos");
+      for (const t of ["rubros","anexo1","anexo2","anexo3"])
+        this.tablas[t] = await api("/api/rubros/tabla/"+t);
+    },
+    async load() {
+      this.lista = await api(`/api/establecimientos?q=${encodeURIComponent(this.q)}&incluir_bajas=${this.incluirBajas}`);
+    },
+    blankForm() {
+      return {codigo:null, nombre_establecimiento:"", estado_tramite:"", codigo_inscripcion:null,
+        inscripto_nuevo:{apellido_razonsocial:"",nombres:"",numero_documento:"",numero_identificacion:"",domicilio:"",localidad:"",telefono:"",correo:""},
+        domicilio_establecimiento:"", numero_establecimiento:"", localidad_establecimiento:"FIGHIERA",
+        codigo_postal:"", provincia_establecimiento:"SANTA FE", telefono_establecimiento:"",
+        fecha_certificado:"", solicitudes:"", observaciones:"",
+        rubro_id:null, monto:0, anexo1_id:null, monto1:0, anexo2_id:null, monto2:0, anexo3_id:null, monto3:0,
+        pago_express:false};
+    },
+    async nuevo() {
+      this.form = this.blankForm();
+      this.nuevoTitular = false;
+      this.error = ""; this.tab = "Datos generales";
+      this.proxCodigo = (await api("/api/establecimientos/proximo-codigo")).codigo;
+      this.modal = true;
+    },
+    async editar(codigo) {
+      const d = await api("/api/establecimientos/"+codigo);
+      this.form = {...this.blankForm(), ...d, codigo};
+      this.nuevoTitular = false;
+      this.error = ""; this.tab = "Datos generales";
+      this.modal = true;
+    },
+    async verDetalle(codigo) {
+      this.d = await api("/api/establecimientos/"+codigo);
+      this.modalDetalle = true;
+    },
+    nombreRubro(tabla, id) {
+      if (!id) return "—";
+      const o = (this.tablas[tabla] || []).find(x => x.id === id);
+      return o ? o.nombre : "—";
+    },
+    fechaLinda(iso) {
+      if (!iso) return "—";
+      const [a, m, dd] = iso.split("-");
+      return `${dd}/${m}/${a}`;
+    },
+    setMonto(r) {
+      const o = this.tablas[r.tabla].find(x => x.id === this.form[r.id]);
+      this.form[r.monto] = o ? o.valor : 0;
+    },
+    async guardar() {
+      this.error = "";
+      // Al crear, exigir rubro principal para que la deuda inicial se genere bien
+      if (!this.form.codigo && !this.form.rubro_id) {
+        this.tab = "Rubros y montos";
+        this.error = "Asigná un rubro principal antes de guardar (pestaña «Rubros y montos»).";
+        return;
+      }
+      const payload = {...this.form};
+      if (!this.nuevoTitular) payload.inscripto_nuevo = null;
+      try {
+        if (this.form.codigo) {
+          await api("/api/establecimientos/"+this.form.codigo, {method:"PUT", body:payload});
+          alert("Establecimiento modificado correctamente.");
+        } else {
+          const r = await api("/api/establecimientos", {method:"POST", body:payload});
+          if (r.pago_express) {
+            if (confirm(`✅ Guardado y tasa inicial COBRADA por ${money(r.importe_inicial)}.\n¿Imprimir el recibo de pago?`))
+              abrirPDF(`/api/deudas/pdf/detalle/${r.codigo}?completo=true`);
+          } else {
+            alert(`Guardado. Se generó la deuda inicial (IMPAGA): período ${r.periodo} por ${money(r.importe_inicial)}.`);
+          }
+        }
+        this.modal = false;
+        await this.load();
+        this.inscriptos = await api("/api/inscriptos");
+      } catch (e) { this.error = e.message; }
+    },
+    async darBaja(e) {
+      if (!confirm(`¿Dar de baja al establecimiento ${e.codigo}?`)) return;
+      await api(`/api/establecimientos/${e.codigo}/baja`, {method:"POST"});
+      if (confirm("✅ Establecimiento dado de baja.\n¿Desea imprimir el Certificado de Baja?")) {
+        abrirPDF(`/api/establecimientos/${e.codigo}/pdf/certificado_baja`);
+      }
+      await this.load();
+    },
+    async darAlta(e) {
+      if (!confirm(`¿Dar de alta nuevamente al establecimiento ${e.codigo}?`)) return;
+      await api(`/api/establecimientos/${e.codigo}/alta`, {method:"POST"});
+      await this.load();
+    },
+    // Ranuras de la ficha que hoy tienen un rubro cargado.
+    ranurasVigentes(d) {
+      return [
+        {ranura:"rubro",  etiqueta:"Rubro principal", id:d.rubro_id,  monto:d.monto,  tabla:"rubros"},
+        {ranura:"anexo1", etiqueta:"Anexo 1",         id:d.anexo1_id, monto:d.monto1, tabla:"anexo1"},
+        {ranura:"anexo2", etiqueta:"Anexo 2",         id:d.anexo2_id, monto:d.monto2, tabla:"anexo2"},
+        {ranura:"anexo3", etiqueta:"Anexo 3",         id:d.anexo3_id, monto:d.monto3, tabla:"anexo3"},
+      ].filter(r => r.id).map(r => ({...r, nombre: this.nombreRubro(r.tabla, r.id)}));
+    },
+    // ── Bajas: solicitud → visita con el acta → carga del acta y resolución ──
+    solicitudesEnEspera(d) {
+      return (d.solicitudes_baja || []).filter(s => s.estado === "EN ESPERA");
+    },
+    solicitudesResueltas(d) {
+      return (d.solicitudes_baja || []).filter(s => s.estado !== "EN ESPERA");
+    },
+    // Devuelve la solicitud en espera de esa ranura, o null.
+    enEspera(d, alcance) {
+      return this.solicitudesEnEspera(d).find(s => s.alcance === alcance) || null;
+    },
+    async solicitarBaja(d, alcance, descripcion) {
+      const motivo = prompt(
+        `SOLICITUD DE BAJA\n\n¿Qué se da de baja?\n${descripcion}\n\n`
+        + `Se crea la solicitud y queda EN ESPERA. Todavía no se da de baja nada:\n`
+        + `hay que ir al negocio con la solicitud y el acta multifunción, y al\n`
+        + `volver cargar el acta escaneada.\n\nMotivo (opcional):`);
+      if (motivo === null) return;
+      try {
+        await api(`/api/establecimientos/${d.codigo}/solicitudes-baja`,
+                  {method:"POST", body:{alcance, motivo}});
+        await this.verDetalle(d.codigo);
+        await this.load();
+        if (confirm("📝 Solicitud creada y en espera.\n\n¿Imprimir la Solicitud de Baja para llevar al negocio?"))
+          this.imprimirSolicitudBaja(d);
+      } catch (e) { alert("No se pudo crear la solicitud: " + e.message); }
+    },
+    // Con sb imprime esa solicitud; sin sb, todas las que estén en espera.
+    imprimirSolicitudBaja(d, sb) {
+      const q = sb && sb.id ? `?solicitud_id=${sb.id}` : "";
+      abrirPDF(`/api/establecimientos/${d.codigo}/pdf/solicitud_baja${q}`);
+    },
+    cargarActa(d, sb) {
+      this.acta = {solicitud: sb, numero: "", fecha: hoyISO(), da_de_baja: "si",
+                   observaciones: "", archivo: null, error: ""};
+    },
+    async guardarActa() {
+      const a = this.acta, d = this.d;
+      if (!a.fecha) { a.error = "Indicá la fecha del acta."; return; }
+      const fd = new FormData();
+      fd.append("da_de_baja", a.da_de_baja === "si" ? "true" : "false");
+      fd.append("acta_numero", a.numero || "");
+      fd.append("acta_fecha", a.fecha || "");
+      fd.append("observaciones", a.observaciones || "");
+      if (a.archivo) fd.append("archivo", a.archivo);
+      try {
+        const r = await fetch(`/api/establecimientos/${d.codigo}/solicitudes-baja/${a.solicitud.id}/acta`,
+                              {method:"POST", body: fd});
+        if (!r.ok) throw new Error((await r.json()).detail || "Error al guardar");
+        const res = await r.json();
+        const sb = res.solicitud;
+        this.acta = null;
+        await this.verDetalle(d.codigo);
+        await this.load();
+        if (sb.estado === "BAJA") {
+          const aviso = `✅ Baja confirmada: ${sb.nombre}.\nFecha de baja: ${sb.acta_fecha}.\n`
+            + `Nuevo monto total: ${money(res.monto_total)}.`
+            + (res.deudas_impagas_sin_tocar
+               ? `\n\nQuedan ${res.deudas_impagas_sin_tocar} boleta(s) impaga(s) con el importe anterior: no se modifican. Las próximas emisiones ya salen sin esto.`
+               : "");
+          if (confirm(aviso + "\n\n¿Imprimir el Certificado de Baja?"))
+            this.imprimirBajaRubro(d, sb);
+        } else {
+          alert("Registrado: la baja NO procede. La ficha queda como estaba.");
+        }
+      } catch (e) { this.acta.error = e.message; }
+    },
+    async anularSolicitud(d, sb) {
+      const msg = sb.estado === "EN ESPERA"
+        ? `¿Anular la solicitud de baja de ${sb.nombre}?`
+        : `¿Revertir la baja de ${sb.nombre}? Vuelve a la ficha y se borra el registro con su acta.`;
+      if (!confirm(msg)) return;
+      try {
+        await api(`/api/establecimientos/${d.codigo}/solicitudes-baja/${sb.id}`, {method:"DELETE"});
+        await this.verDetalle(d.codigo);
+        await this.load();
+      } catch (e) { alert(e.message); }
+    },
+    verActa(d, sb) {
+      abrirPDF(`/api/establecimientos/${d.codigo}/solicitudes-baja/${sb.id}/acta`);
+    },
+    imprimirBajaRubro(d, sb) {
+      if (!sb || !sb.id) return;
+      abrirPDF(`/api/establecimientos/${d.codigo}/pdf/baja_rubro?solicitud_id=${sb.id}`);
+    },
+    async eliminar(e) {
+      if (!confirm(`⚠️ ¡ATENCIÓN! Se eliminará el establecimiento '${e.codigo}' y TODO lo relacionado con él.\n\nEsto borrará permanentemente:\n- Todos los datos del establecimiento.\n- Su historial completo de deudas y pagos registrados.\n- Todas las auditorías e inspecciones cargadas.\n- Los registros de libreta de sanidad asociados.\n\nEsta acción NO se puede deshacer. ¿Desea continuar?`)) return;
+      await api(`/api/establecimientos/${e.codigo}`, {method:"DELETE"});
+      await this.load();
+    },
+  };
+}
+</script>
+{% endblock %}

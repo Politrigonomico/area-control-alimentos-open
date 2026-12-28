@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Reportes{% endblock %}
+{% block content %}
+<div x-data="reportes()" x-init="init()">
+  <h1 class="text-2xl font-extrabold mb-1">PANEL DE REPORTES</h1>
+  <p class="text-gray-600 mb-6">Seleccioná un reporte para generar el documento PDF.</p>
+
+  <div class="grid md:grid-cols-2 gap-6 max-w-5xl">
+    <!-- Padrón -->
+    <div class="bg-[#1a3a5c] text-white rounded-lg p-6">
+      <h2 class="font-bold text-lg mb-1">📋 Padrón de Establecimientos</h2>
+      <p class="text-blue-100 text-sm mb-4">Lista de todos los locales comerciales con sus datos.</p>
+      <label class="flex items-center gap-2 text-sm mb-4">
+        <input type="checkbox" x-model="soloActivos"> Solo locales activos (excluir bajas)
+      </label>
+      <button @click="abrirPDF('/api/reportes/padron.pdf?solo_activos='+soloActivos)"
+              class="bg-white text-[#1a3a5c] font-bold px-5 py-2.5 rounded">GENERAR PDF</button>
+    </div>
+
+    <!-- Deudas -->
+    <div class="bg-[#1a3a5c] text-white rounded-lg p-6">
+      <h2 class="font-bold text-lg mb-1">💰 Estado de Deudas</h2>
+      <p class="text-blue-100 text-sm mb-4">Resumen de pagos pendientes y realizados por año.</p>
+      <div class="flex items-center gap-3 mb-4 text-sm">
+        <input type="number" x-model="anioDeudas" placeholder="Año (vacío = todos)"
+               class="text-gray-800 rounded px-2 py-1.5 w-40">
+        <label class="flex items-center gap-1">
+          <input type="checkbox" x-model="soloImpagas"> Solo impagas
+        </label>
+      </div>
+      <button @click="abrirPDF('/api/reportes/deudas.pdf?anio='+(anioDeudas||'')+'&solo_impagas='+soloImpagas)"
+              class="bg-white text-[#1a3a5c] font-bold px-5 py-2.5 rounded">GENERAR PDF</button>
+    </div>
+
+    <!-- Ficha -->
+    <div class="bg-[#1a3a5c] text-white rounded-lg p-6">
+      <h2 class="font-bold text-lg mb-1">🏪 Ficha de Establecimiento</h2>
+      <p class="text-blue-100 text-sm mb-4">Todos los datos y deudas de un local específico.</p>
+      <select x-model="codigoFicha" class="text-gray-800 rounded px-2 py-1.5 w-full mb-4 text-sm">
+        <option value="">Seleccioná el establecimiento...</option>
+        <template x-for="e in estabs" :key="e.codigo">
+          <option :value="e.codigo" x-text="e.codigo + ' — ' + e.nombre"></option>
+        </template>
+      </select>
+      <button @click="codigoFicha ? abrirPDF('/api/reportes/ficha/'+codigoFicha+'.pdf') : alert('Seleccioná un establecimiento.')"
+              class="bg-white text-[#1a3a5c] font-bold px-5 py-2.5 rounded">GENERAR FICHA</button>
+    </div>
+
+    <!-- Auditorías -->
+    <div class="bg-[#1a3a5c] text-white rounded-lg p-6">
+      <h2 class="font-bold text-lg mb-1">🔍 Registro de Auditorías</h2>
+      <p class="text-blue-100 text-sm mb-4">Listado de inspecciones realizadas en un rango de fechas.</p>
+      <div class="flex gap-3 mb-4 text-sm">
+        <div><label class="block text-blue-100">Desde</label>
+          <input type="date" x-model="desde" class="text-gray-800 rounded px-2 py-1.5"></div>
+        <div><label class="block text-blue-100">Hasta</label>
+          <input type="date" x-model="hasta" class="text-gray-800 rounded px-2 py-1.5"></div>
+      </div>
+      <button @click="abrirPDF('/api/reportes/auditorias.pdf?desde='+(desde||'')+'&hasta='+(hasta||''))"
+              class="bg-white text-[#1a3a5c] font-bold px-5 py-2.5 rounded">GENERAR PDF</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function reportes() {
+  return {
+    soloActivos: true, anioDeudas: "", soloImpagas: false,
+    codigoFicha: "", desde: "", hasta: "", estabs: [],
+    async init() {
+      this.estabs = await api("/api/establecimientos?incluir_bajas=true");
+    },
+  };
+}
+</script>
+{% endblock %}

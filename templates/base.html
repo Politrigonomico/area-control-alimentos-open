@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Área de Alimentos{% endblock %} — Comuna de Fighiera</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<script src="/static/js/app.js?v={{ ASSET_VER }}"></script>
+<style>
+  [x-cloak]{display:none!important}
+  .btn{ @apply px-3 py-1.5 rounded text-sm font-medium; }
+</style>
+</head>
+<body class="bg-gray-100 text-gray-800 min-h-screen flex">
+
+<!-- Sidebar — espejo del menú lateral de Tkinter -->
+<aside class="w-72 bg-[#1a202c] text-white flex flex-col shrink-0 h-screen sticky top-0">
+  <div class="px-5 py-6 border-b border-gray-700">
+    <div class="flex items-center gap-3">
+      
+      <div>
+        <p class="font-bold text-base leading-tight">Comuna de Fighiera</p>
+        <p class="text-sm text-blue-300">Área de Alimentos</p>
+      </div>
+    </div>
+  </div>
+  <nav class="flex-1 py-3">
+    {% set items = [
+      ("dashboard","/", "📊", "Dashboard"),
+      ("establecimientos","/establecimientos", "🏪", "Establecimientos"),
+      ("inscriptos","/inscriptos", "👤", "Inscriptos"),
+      ("deudas","/deudas", "💰", "Deudas"),
+      ("auditorias","/auditorias", "🔍", "Auditorías"),
+      ("sanidad","/sanidad", "⚕️", "Sanidad"),
+      ("rubros","/rubros", "🏷️", "Rubros y Emisión"),
+      ("reportes","/reportes", "📋", "Reportes"),
+      ("documentos","/documentos", "📥", "Documentación"),
+      ("informacion","/informacion", "🌐", "Guía Ciudadana"),
+    ] %}
+    {% for key, href, icon, label in items %}
+    <a href="{{ href }}"
+       class="flex items-center gap-3 px-5 py-3.5 text-base hover:bg-[#2d3748]
+              {{ 'bg-[#2d3748] text-blue-300 border-l-4 border-blue-400' if active == key else 'text-gray-200' }}">
+      <span class="text-xl">{{ icon }}</span> {{ label }}
+    </a>
+    {% endfor %}
+  </nav>
+  <div class="px-5 py-4 border-t border-gray-700 text-sm text-gray-400">
+    <p class="mb-2">👋 {{ user.sub }}</p>
+    <a href="/auth/logout" class="text-red-300 hover:text-red-200">Cerrar sesión</a>
+  </div>
+</aside>
+
+<!-- Contenido -->
+<main class="flex-1 p-6 overflow-x-auto">
+  {% block content %}{% endblock %}
+</main>
+
+</body>
+</html>

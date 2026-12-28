@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Documentación{% endblock %}
+{% block content %}
+<div x-data="docs()" x-init="load()">
+  <div class="flex items-center gap-3 mb-4">
+    <h1 class="text-xl font-bold">📥 Documentación recibida</h1>
+    <label class="text-sm flex items-center gap-1">
+      <input type="checkbox" x-model="soloPendientes" @change="load()"> Solo pendientes de revisión
+    </label>
+  </div>
+
+  <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 text-left text-gray-600">
+        <tr><th class="px-3 py-2">Fecha</th><th>Establecimiento</th><th>Archivo</th>
+            <th>Descripción</th><th>Estado</th><th></th></tr>
+      </thead>
+      <tbody>
+        <template x-for="d in lista" :key="d.id">
+          <tr class="border-t" :class="d.revisado ? '' : 'bg-amber-50'">
+            <td class="px-3 py-1.5" x-text="d.fecha"></td>
+            <td><span class="font-mono" x-text="d.codigo"></span> — <span x-text="d.establecimiento"></span></td>
+            <td x-text="d.archivo"></td>
+            <td x-text="d.descripcion"></td>
+            <td><span class="text-xs px-2 py-0.5 rounded"
+                  :class="d.revisado ? 'bg-green-100 text-green-700' : 'bg-amber-200 text-amber-800'"
+                  x-text="d.revisado ? 'REVISADO' : 'PENDIENTE'"></span></td>
+            <td class="text-right pr-2 whitespace-nowrap">
+              <a :href="'/api/documentos/'+d.id+'/descargar'" target="_blank" class="px-1" title="Ver PDF">📄</a>
+              <button x-show="!d.revisado" @click="revisar(d)" class="px-1 text-green-700" title="Marcar revisado">✓</button>
+              <button @click="eliminar(d)" class="px-1 text-red-600" title="Eliminar">🗑</button>
+            </td>
+          </tr>
+        </template>
+        <tr x-show="!lista.length"><td colspan="6" class="text-center py-6 text-gray-400">No hay documentos.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+function docs() {
+  return {
+    lista: [], soloPendientes: false,
+    async load() {
+      this.lista = await api("/api/documentos?pendientes=" + this.soloPendientes);
+    },
+    async revisar(d) {
+      await api(`/api/documentos/${d.id}/revisar`, {method:"POST"});
+      await this.load();
+    },
+    async eliminar(d) {
+      if (!confirm("¿Eliminar este documento del sistema?")) return;
+      await api("/api/documentos/" + d.id, {method:"DELETE"});
+      await this.load();
+    },
+  };
+}
+</script>
+{% endblock %}

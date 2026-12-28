@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div x-data="dash()" x-init="load()">
+  <div class="bg-[#1a202c] text-white rounded-lg p-6 mb-6 text-center">
+    <h1 class="text-2xl font-bold">Municipalidad de Fighiera</h1>
+    <p class="text-blue-300">Sistema de Gestión — Área de Alimentos</p>
+  </div>
+
+  <!-- Tarjetas de estadísticas -->
+  <div class="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+    <template x-for="c in cards" :key="c.label">
+      <div class="bg-white rounded-lg border shadow-sm p-5 text-center">
+        <div class="text-3xl" x-text="c.icon"></div>
+        <div class="text-2xl font-bold" :class="c.color" x-text="c.value"></div>
+        <div class="text-sm text-gray-500" x-text="c.label"></div>
+      </div>
+    </template>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <!-- Deudas vencidas -->
+    <div class="bg-white rounded-lg border shadow-sm p-5">
+      <h2 class="font-bold mb-3">⚠️ Deudas vencidas hoy o antes</h2>
+      <p x-show="!morosos.length" class="text-green-600 text-sm">Sin deudas vencidas pendientes. ✓</p>
+      <div class="max-h-72 overflow-y-auto" x-show="morosos.length">
+        <table class="w-full text-sm">
+          <thead><tr class="text-left text-gray-500 border-b">
+            <th class="py-1">Código</th><th>Establecimiento</th></tr></thead>
+          <tbody>
+            <template x-for="m in morosos" :key="m.codigo">
+              <tr class="border-b bg-yellow-50 hover:bg-yellow-100 cursor-pointer"
+                  @click="window.location='/deudas?estab='+m.codigo">
+                <td class="py-1.5 font-mono" x-text="m.codigo"></td>
+                <td x-text="m.nombre"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <p class="text-xs text-gray-400 text-right mt-2">Clic para ver deudas del establecimiento</p>
+    </div>
+
+    <!-- Alertas sanitarias -->
+    <div class="bg-white rounded-lg border shadow-sm p-5">
+      <h2 class="font-bold mb-3">⚕️ Alertas Sanitarias (Libretas Vencidas)</h2>
+      <p x-show="!alertas.length" class="text-green-600 text-sm">Todo en regla. No hay libretas vencidas. ✓</p>
+      <div class="max-h-72 overflow-y-auto" x-show="alertas.length">
+        <table class="w-full text-sm">
+          <thead><tr class="text-left text-gray-500 border-b">
+            <th class="py-1">Establecimiento</th><th>Persona</th><th>Vencimiento</th></tr></thead>
+          <tbody>
+            <template x-for="(a,i) in alertas" :key="i">
+              <tr class="border-b bg-red-50 hover:bg-red-100 cursor-pointer"
+                  @click="window.location='/sanidad?estab='+a.codigo">
+                <td class="py-1.5" x-text="a.establecimiento"></td>
+                <td x-text="a.persona"></td>
+                <td x-text="a.vence"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <p class="text-xs text-gray-400 text-right mt-2" x-text="'Actualizado: ' + actualizado"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+function dash() {
+  return {
+    cards: [], morosos: [], alertas: [], actualizado: "",
+    async load() {
+      const d = await api("/api/dashboard");
+      this.cards = [
+        {icon:"🏪", label:"Establecimientos activos", value:d.establecimientos_activos, color:"text-blue-700"},
+        {icon:"👤", label:"Inscriptos / Titulares", value:d.inscriptos, color:"text-purple-700"},
+        {icon:"💰", label:"Deudas impagas", value:d.deudas_impagas, color:"text-red-600"},
+        {icon:"🔍", label:"Auditorías registradas", value:d.auditorias, color:"text-green-700"},
+        {icon:"📉", label:"Establecimientos de baja", value:d.establecimientos_baja, color:"text-gray-500"},
+        {icon:"💵", label:"Saldo adeudado total", value:money(d.saldo_adeudado), color:"text-amber-600"},
+      ];
+      this.morosos = d.morosos;
+      this.alertas = d.alertas_sanidad;
+      this.actualizado = d.actualizado;
+    },
+  };
+}
+</script>
+{% endblock %}

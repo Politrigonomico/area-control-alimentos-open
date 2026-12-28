@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{% block title %}Rubros y Emisión{% endblock %}
+{% block content %}
+<div x-data="rubros()" x-init="init()">
+  <h1 class="text-xl font-bold mb-4">Rubros y Tablas de Valores</h1>
+
+  <!-- Pestañas -->
+  <div class="flex gap-1 border-b mb-4 flex-wrap">
+    <template x-for="t in tabs" :key="t.key">
+      <button @click="tab=t.key; load()" class="px-4 py-2 text-sm rounded-t"
+              :class="tab===t.key ? 'bg-blue-700 text-white' : 'bg-gray-100'" x-text="t.label"></button>
+    </template>
+  </div>
+
+  <!-- Tablas de rubros/anexos -->
+  <div x-show="tab!=='emision'">
+    <div class="flex gap-2 mb-3 flex-wrap">
+      <button @click="nuevoRubro()" class="bg-blue-700 text-white px-3 py-1.5 rounded text-sm">＋ Nuevo</button>
+      <button @click="abrirPorcentaje()" class="border bg-white px-3 py-1.5 rounded text-sm">📈 Actualizar por %</button>
+      <template x-if="tab!=='rubros'">
+        <button @click="copiarDePrincipal()" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-sm">📋 Copiar del principal</button>
+      </template>
+      <template x-if="tab!=='rubros'">
+        <button @click="vaciarAnexo()" class="border border-red-300 text-red-600 bg-white px-3 py-1.5 rounded text-sm">🗑 Vaciar anexo</button>
+      </template>
+    </div>
+    <div class="bg-white rounded-lg border shadow-sm overflow-hidden max-w-3xl">
+      <table class="w-full text-sm">
+        <thead class="bg-gray-50 text-left text-gray-600">
+          <tr><th class="px-3 py-2 w-16">ID</th><th>Nombre del rubro</th><th class="text-right pr-3 w-36">Valor $</th><th class="w-20"></th></tr>
+        </thead>
+        <tbody>
+          <template x-for="r in lista" :key="r.id">
+            <tr class="border-t hover:bg-blue-50">
+              <td class="px-3 py-1.5" x-text="r.id"></td>
+              <td x-text="r.nombre"></td>
+              <td class="text-right pr-3" x-text="money(r.valor)"></td>
+              <td class="text-right pr-2">
+                <button @click="editarRubro(r)" class="px-1">✎</button>
+                <button @click="eliminarRubro(r)" class="px-1 text-red-600">🗑</button>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Emisión -->
+  <div x-show="tab==='emision'" x-cloak>
+    <div class="flex gap-2 mb-3">
+      <button @click="nuevaEmision()" class="bg-blue-700 text-white px-3 py-1.5 rounded text-sm">＋ Nuevo período</button>
+      <button @click="generarMasivas()" class="ml-auto bg-amber-600 text-white px-3 py-1.5 rounded text-sm">⚡ Generar Deudas Masivas</button>
+      <button @click="imprimirBoletas()" class="bg-white border border-blue-300 text-blue-800 px-3 py-1.5 rounded text-sm">🖨 Imprimir boletas</button>
+      <button @click="revertirMasivas()" class="border border-red-300 text-red-700 px-3 py-1.5 rounded text-sm"
+              title="Elimina las boletas impagas del período seleccionado">↩ Revertir emisión</button>
+    </div>
+    <p class="text-xs text-gray-500 mb-3">
+      La emisión se confirma manualmente, igual que en Access. Las fechas se guardan en cada período y no se recalculan.
+    </p>
+    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4 max-w-4xl">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <div>
+          <h3 class="font-bold text-blue-900">Reglas de mora versionadas</h3>
+          <p class="text-xs text-blue-700">Crear una vigencia nueva conserva las reglas históricas.</p>
+        </div>
+        <button @click="guardarReglaMora()" class="bg-blue-700 text-white px-3 py-1.5 rounded text-sm">Guardar nueva vigencia</button>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
+        <div><label class="block text-xs">Vigente desde</label><input type="date" x-model="reglaForm.vigente_desde" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="block text-xs">1ª mora emisión %</label><input type="number" step="0.01" x-model.number="reglaForm.emision_primera_pct" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="block text-xs">2ª mora emisión %</label><input type="number" step="0.01" x-model.number="reglaForm.emision_segunda_pct" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="block text-xs">Recargo simple %</label><input type="number" step="0.01" x-model.number="reglaForm.deuda_simple_pct" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="block text-xs">Mora mensual %</label><input type="number" step="0.01" x-model.number="reglaForm.deuda_mensual_pct" class="w-full border rounded px-2 py-1.5"></div>
+      </div>
+      <p class="text-xs text-gray-600 mt-2" x-show="reglas.length" x-text="'Regla vigente cargada desde ' + reglas[0].vigente_desde"></p>
+    </div>
+    <div class="bg-white rounded-lg border shadow-sm overflow-hidden max-w-4xl">
+      <table class="w-full text-sm">
+        <thead class="bg-gray-50 text-left text-gray-600">
+          <tr><th class="px-3 py-2"><input type="radio" disabled class="invisible"></th>
+              <th>ID Período</th><th>Período</th><th>Año</th>
+              <th>Vencimiento</th><th>1ª Mora</th><th>2ª Mora</th><th></th></tr>
+        </thead>
+        <tbody>
+          <template x-for="e in emisiones" :key="e.id">
+            <tr class="border-t hover:bg-blue-50">
+              <td class="px-3 py-1.5"><input type="radio" name="emisel" :value="e.id" x-model="emiSel"></td>
+              <td class="font-mono" x-text="e.id"></td>
+              <td x-text="e.periodo"></td>
+              <td x-text="e.anio"></td>
+              <td x-text="e.vencimiento"></td>
+              <td x-text="e.primer_mora"></td>
+              <td x-text="e.segunda_mora"></td>
+              <td class="text-right pr-2">
+                <button @click="editarEmision(e)" class="px-1">✎</button>
+                <button @click="eliminarEmision(e)" class="px-1 text-red-600">🗑</button>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Modal rubro -->
+  <div x-show="modalRubro" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center py-24">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-6" @click.outside="modalRubro=false">
+      <h2 class="text-lg font-bold mb-4" x-text="formR.id ? 'Editar rubro #'+formR.id : 'Nuevo rubro'"></h2>
+      <div class="space-y-3 text-sm">
+        <div><label class="font-medium">Nombre *</label>
+          <input x-model="formR.nombre" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="font-medium">Valor $</label>
+          <input type="number" step="0.01" x-model.number="formR.valor" class="w-full border rounded px-2 py-1.5"></div>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="modalRubro=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button @click="guardarRubro()" class="px-4 py-2 rounded bg-green-600 text-white font-medium">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal porcentaje -->
+  <div x-show="modalPct" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center overflow-y-auto py-12">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-lg p-6" @click.outside="modalPct=false">
+      <h2 class="text-lg font-bold mb-2">Actualización masiva de valores</h2>
+      <p class="text-sm text-gray-500 mb-3">Ej: 30 aumenta 30% | -10 reduce 10%. Los establecimientos existentes conservan sus tasas históricas.</p>
+      <div class="flex items-center gap-2 mb-3 text-sm">
+        <label class="font-medium">Porcentaje (%):</label>
+        <input type="number" x-model.number="pct" class="border rounded px-2 py-1.5 w-24">
+        <button @click="previewPct()" class="border px-3 py-1.5 rounded">🔍 Previsualizar</button>
+      </div>
+      <div class="max-h-64 overflow-y-auto mb-3" x-show="prevPct.length">
+        <table class="w-full text-sm">
+          <thead class="text-left text-gray-500 border-b">
+            <tr><th>Rubro</th><th class="text-right">Actual</th><th class="text-right">Nuevo</th></tr>
+          </thead>
+          <tbody>
+            <template x-for="p in prevPct" :key="p.nombre">
+              <tr class="border-b"><td class="py-1" x-text="p.nombre"></td>
+                <td class="text-right" x-text="money(p.valor_actual)"></td>
+                <td class="text-right font-medium" x-text="money(p.valor_nuevo)"></td></tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button @click="modalPct=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button @click="aplicarPct()" class="px-4 py-2 rounded bg-green-600 text-white font-medium">✓ Aplicar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal emisión -->
+  <div x-show="modalEmi" x-cloak class="fixed inset-0 bg-black/40 z-30 flex items-start justify-center py-20">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-6" @click.outside="modalEmi=false">
+      <h2 class="text-lg font-bold mb-4" x-text="formE.id ? 'Editar período '+formE.id : 'Nuevo período'"></h2>
+      <div class="space-y-3 text-sm">
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="font-medium">Período (1 ó 2) *</label>
+            <select x-model.number="formE.periodo" :disabled="!!formE.id" class="w-full border rounded px-2 py-1.5">
+              <option :value="1">1</option><option :value="2">2</option>
+            </select></div>
+          <div><label class="font-medium">Año *</label>
+            <input type="number" x-model.number="formE.anio" :disabled="!!formE.id" class="w-full border rounded px-2 py-1.5"></div>
+        </div>
+        <div><label class="font-medium">Vencimiento</label>
+          <input type="date" x-model="formE.vencimiento" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="font-medium">1ª Mora</label>
+          <input type="date" x-model="formE.primer_mora" class="w-full border rounded px-2 py-1.5"></div>
+        <div><label class="font-medium">2ª Mora</label>
+          <input type="date" x-model="formE.segunda_mora" class="w-full border rounded px-2 py-1.5"></div>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="modalEmi=false" class="px-4 py-2 rounded border">Cancelar</button>
+        <button @click="guardarEmision()" class="px-4 py-2 rounded bg-green-600 text-white font-medium">Guardar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function rubros() {
+  return {
+    tabs: [
+      {key:"rubros", label:"Rubros principales"},
+      {key:"anexo1", label:"Anexo 1"},
+      {key:"anexo2", label:"Anexo 2"},
+      {key:"anexo3", label:"Anexo 3"},
+      {key:"emision", label:"Períodos de Emisión y Facturación"},
+    ],
+    tab: "rubros", lista: [], emisiones: [], emiSel: "", reglas: [],
+    reglaForm: {vigente_desde:"", emision_primera_pct:3, emision_segunda_pct:6,
+                deuda_simple_pct:3, deuda_mensual_pct:3},
+    modalRubro: false, modalPct: false, modalEmi: false,
+    formR: {}, formE: {}, pct: 30, prevPct: [],
+    async init() { await this.load(); },
+    async load() {
+      if (this.tab === "emision") {
+        [this.emisiones, this.reglas] = await Promise.all([
+          api("/api/rubros/emision"), api("/api/rubros/reglas-mora")
+        ]);
+        if (this.reglas.length) {
+          const r = this.reglas[0];
+          this.reglaForm = {...r, vigente_desde:new Date().toISOString().slice(0,10)};
+        }
+      }
+      else this.lista = await api("/api/rubros/tabla/" + this.tab);
+    },
+    nuevoRubro() { this.formR = {id:null, nombre:"", valor:0}; this.modalRubro = true; },
+    editarRubro(r) { this.formR = {...r}; this.modalRubro = true; },
+    async guardarRubro() {
+      if (!this.formR.nombre.trim()) return alert("El nombre es obligatorio.");
+      try {
+        if (this.formR.id)
+          await api(`/api/rubros/tabla/${this.tab}/${this.formR.id}`, {method:"PUT", body:this.formR});
+        else
+          await api(`/api/rubros/tabla/${this.tab}`, {method:"POST", body:this.formR});
+        this.modalRubro = false;
+        await this.load();
+      } catch (e) { alert(e.message); }
+    },
+    async eliminarRubro(r) {
+      if (!confirm("¿Eliminar este rubro?")) return;
+      await api(`/api/rubros/tabla/${this.tab}/${r.id}`, {method:"DELETE"});
+      await this.load();
+    },
+    async copiarDePrincipal() {
+      const label = this.tabs.find(t => t.key === this.tab).label;
+      if (!confirm(`¿Copiar todos los rubros principales dentro de "${label}"?\n\nSe agregarán los que falten (no se duplican los existentes).`)) return;
+      const r = await api(`/api/rubros/tabla/${this.tab}/copiar-de-principal`, {method:"POST"});
+      alert(`✓ ${r.copiados} rubros copiados a ${label}.`);
+      await this.load();
+    },
+    async vaciarAnexo() {
+      const label = this.tabs.find(t => t.key === this.tab).label;
+      if (!confirm(`¿Vaciar por completo "${label}"?\n\nSe borrarán TODOS sus rubros. Esta acción no se puede deshacer.`)) return;
+      const r = await api(`/api/rubros/tabla/${this.tab}/vaciar`, {method:"DELETE"});
+      alert(`✓ ${r.borrados} rubros eliminados de ${label}.`);
+      await this.load();
+    },
+    abrirPorcentaje() { this.pct = 30; this.prevPct = []; this.modalPct = true; },
+    async previewPct() {
+      this.prevPct = await api(`/api/rubros/tabla/${this.tab}/preview-porcentaje?pct=${this.pct}`);
+    },
+    async aplicarPct() {
+      const signo = this.pct >= 0 ? "+" : "";
+      if (!confirm(`¿Aplicar un ${signo}${this.pct}% a todos los registros?\n\nEsta acción no se puede deshacer automáticamente.`)) return;
+      const r = await api(`/api/rubros/tabla/${this.tab}/aplicar-porcentaje`, {method:"POST", body:{porcentaje:this.pct}});
+      alert(`✓ ${r.actualizados} valores actualizados.` + (r.anexos_incluidos ? "\nLos Anexos 1, 2 y 3 también fueron actualizados." : ""));
+      this.modalPct = false;
+      await this.load();
+    },
+    nuevaEmision() {
+      this.formE = {id:null, periodo:1, anio:new Date().getFullYear(), vencimiento:"", primer_mora:"", segunda_mora:""};
+      this.modalEmi = true;
+    },
+    editarEmision(e) {
+      this.formE = {id:e.id, periodo:e.periodo, anio:e.anio,
+        vencimiento:e.vencimiento_iso, primer_mora:e.primer_mora_iso, segunda_mora:e.segunda_mora_iso};
+      this.modalEmi = true;
+    },
+    async guardarEmision() {
+      try {
+        if (this.formE.id)
+          await api("/api/rubros/emision/" + this.formE.id, {method:"PUT", body:this.formE});
+        else
+          await api("/api/rubros/emision", {method:"POST", body:this.formE});
+        this.modalEmi = false;
+        await this.load();
+      } catch (e) { alert(e.message); }
+    },
+    async guardarReglaMora() {
+      if (!this.reglaForm.vigente_desde) return alert("Indicá la fecha de vigencia.");
+      if (!confirm("¿Guardar una nueva versión de las reglas de mora?\n\nLos períodos anteriores conservarán su configuración histórica.")) return;
+      await api("/api/rubros/reglas-mora", {method:"POST", body:this.reglaForm});
+      await this.load();
+      alert("✓ Nueva regla de mora guardada.");
+    },
+    async eliminarEmision(e) {
+      if (!confirm(`¿Eliminar el período ${e.id}?\n\n(Las deudas ya generadas no se borrarán).`)) return;
+      await api("/api/rubros/emision/" + e.id, {method:"DELETE"});
+      await this.load();
+    },
+    async generarMasivas() {
+      if (!this.emiSel) return alert("Seleccioná un período primero (botón circular a la izquierda).");
+      const em = this.emisiones.find(e => e.id === this.emiSel);
+      if (!confirm(`¿Generar deudas masivas para el período ${em.periodo} del año ${em.anio}?\n\n• Se recorrerán los establecimientos con Baja = No, como en Access.\n• Se usarán los cuatro importes vigentes guardados en cada local.\n• Los locales con deuda existente para este período serán IGNORADOS.`)) return;
+      const r = await api(`/api/rubros/emision/${this.emiSel}/generar-deudas`, {method:"POST"});
+      alert(`Proceso finalizado.\n\n✅ Boletas generadas: ${r.creadas}\n⏭ Locales omitidos (ya tenían): ${r.omitidas}\n🚫 Salteados por alta posterior: ${r.previos_al_alta}\n💲 Total emitido: ${money(r.importe_total)}`);
+    },
+    async imprimirBoletas() {
+      if (!this.emiSel) return alert("Seleccioná un período primero (botón circular a la izquierda).");
+      const em = this.emisiones.find(e => e.id === this.emiSel);
+      const st = await api(`/api/rubros/emision/${this.emiSel}/estado`);
+      if (!st.imprimibles) return alert(`El período ${em.periodo}/${em.anio} no tiene boletas imprimibles.`);
+      const hojas = Math.ceil(st.imprimibles / 2);
+      if (!confirm(`Se generarán ${st.imprimibles} boletas en ${hojas} hoja(s) A4 troqueladas del período ${em.periodo}/${em.anio}.\n\nCada hoja lleva un comercio arriba y otro abajo; cada mitad conserva el comprobante y sus dos talones.\n\n¿Continuar?`)) return;
+      abrirPDF(`/api/rubros/emision/${this.emiSel}/boletas.pdf`);
+    },
+    async revertirMasivas() {
+      if (!this.emiSel) return alert("Seleccioná un período primero (botón circular a la izquierda).");
+      const em = this.emisiones.find(e => e.id === this.emiSel);
+      const st = await api(`/api/rubros/emision/${this.emiSel}/estado`);
+      if (!st.emitidas) return alert(`El período ${em.periodo}/${em.anio} no tiene boletas emitidas.`);
+      if (!confirm(`¿Revertir la emisión del período ${em.periodo} del año ${em.anio}?\n\n• Se ELIMINARÁN las boletas impagas (${st.emitidas - st.pagas}).\n• Las ${st.pagas} ya cobradas se conservan.\n\nEsta acción no se puede deshacer.`)) return;
+      const r = await api(`/api/rubros/emision/${this.emiSel}/revertir-deudas`, {method:"POST"});
+      alert(`Emisión revertida.\n\n🗑 Boletas eliminadas: ${r.eliminadas}\n🔒 Conservadas por estar pagas: ${r.conservadas_pagas}`);
+    },
+  };
+}
+</script>
+{% endblock %}
